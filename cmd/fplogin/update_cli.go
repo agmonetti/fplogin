@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"text/tabwriter"
 	"time"
 )
 
@@ -145,7 +146,8 @@ func runUpdate(args []string) {
 func executeUpdate(args []string, deps updateDeps) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	fs.SetOutput(deps.stderr)
-	checkOnly := fs.Bool("check", false, "Check for a newer release and compare SHA-256 without installing (unprivileged)")
+	checkOnly := fs.Bool("check", false, "Compare release and recorded SHA-256 checksums without installing (unprivileged)")
+	verbose := fs.Bool("verbose", false, "Show artifact names and SHA-256 checksums with --check")
 	yes := fs.Bool("yes", false, "Skip interactive confirmation before running pacman -U")
 	repo := fs.String("repo", defaultUpdateRepo, "GitHub owner/repo to query for releases")
 	tag := fs.String("tag", "", "Specific release tag to fetch (default: latest)")
@@ -154,7 +156,7 @@ func executeUpdate(args []string, deps updateDeps) error {
 	statePath := fs.String("state", defaultUpdateStatePath, "Path to local release SHA-256 state file")
 	fs.Usage = func() {
 		fmt.Fprintf(deps.stderr, `Usage:
-  fplogin update --check [--repo OWNER/REPO] [--tag TAG] [--state PATH]
+  fplogin update --check [--verbose] [--repo OWNER/REPO] [--tag TAG] [--state PATH]
   sudo fplogin update [--yes] [--repo OWNER/REPO] [--tag TAG] [--state PATH]
 
 Compares SHA-256 checksums from the latest GitHub Release against the locally
@@ -175,6 +177,9 @@ Flags:
 		os.Exit(2)
 	}
 
+	if *verbose && !*checkOnly {
+		return errors.New("--verbose requires --check")
+	}
 	if !*checkOnly && deps.getEuid() != 0 {
 		return errors.New("requires root privileges (use --check for unprivileged check)")
 	}
@@ -214,13 +219,9 @@ Flags:
 	}
 
 	state, err := loadReleaseState(*statePath)
-	if err != nil {
-		if *checkOnly && errors.Is(err, os.ErrPermission) {
-			fmt.Fprintf(deps.stderr, "Note: %s requires root to read; showing remote SHAs without local SHA baseline.\n", *statePath)
-			state = releaseState{Packages: map[string]string{}}
-		} else {
-			return fmt.Errorf("load state %s: %w", *statePath, err)
-		}
+	stateUnreadable := *checkOnly && errors.Is(err, os.ErrPermission)
+	if err != nil && !stateUnreadable {
+		return fmt.Errorf("load state %s: %w", *statePath, err)
 	}
 
 	usePacman := deps.hasPacman == nil || deps.hasPacman()
@@ -232,6 +233,16 @@ Flags:
 	}
 	if len(candidates) == 0 {
 		return fmt.Errorf("release %s contains no matching packages in SHA256SUMS", rel.TagName)
+	}
+	if *checkOnly {
+		printUpdateCheck(deps.stdout, rel.TagName, candidates, *verbose)
+		if stateUnreadable {
+			fmt.Fprintf(deps.stderr, "Cannot read recorded checksums at %q: permission denied.\n", *statePath)
+			if *statePath == defaultUpdateStatePath && deps.getEuid() != 0 {
+				fmt.Fprintln(deps.stderr, "To compare without installing, rerun the same --check command with sudo.")
+			}
+		}
+		return nil
 	}
 
 	var toUpdate []updateCandidate
@@ -254,10 +265,6 @@ Flags:
 
 	if len(toUpdate) == 0 {
 		fmt.Fprintf(deps.stdout, "Already up to date (%s).\n", rel.TagName)
-		return nil
-	}
-	if *checkOnly {
-		fmt.Fprintf(deps.stdout, "Run 'sudo fplogin update' to download, verify, and install %d package(s).\n", len(toUpdate))
 		return nil
 	}
 
@@ -328,6 +335,35 @@ Flags:
 
 	fmt.Fprintf(deps.stdout, "Updated successfully to %s.\n", rel.TagName)
 	return nil
+}
+
+func printUpdateCheck(w io.Writer, tag string, candidates []updateCandidate, verbose bool) {
+	fmt.Fprintf(w, "Release: %s\n\n", tag)
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "Package\tInstalled version\tRecorded SHA-256")
+	for _, c := range candidates {
+		installed := strings.TrimPrefix(c.Installed, c.PkgName+" ")
+		if installed == "" {
+			installed = "Unknown"
+		}
+		result := "Matches release"
+		if !sha256Pattern.MatchString(c.LocalSHA) {
+			result = "Unavailable"
+		} else if c.Changed {
+			result = "Differs from release"
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\n", c.PkgName, installed, result)
+	}
+	_ = table.Flush()
+	if verbose {
+		for _, c := range candidates {
+			local := c.LocalSHA
+			if !sha256Pattern.MatchString(local) {
+				local = "Unavailable"
+			}
+			fmt.Fprintf(w, "\n%s\n  Artifact: %s\n  Recorded: %s\n  Release:  %s\n", c.PkgName, c.AssetName, local, c.RemoteSHA)
+		}
+	}
 }
 
 func validateURL(raw string) error {

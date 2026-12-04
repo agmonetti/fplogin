@@ -74,19 +74,32 @@ func TestUpdate_CheckApplyAndUpToDate(t *testing.T) {
 		}
 	}
 
-	// 1. Unprivileged --check reports update available and does not install.
 	var out, errBuf bytes.Buffer
-	err := executeUpdate([]string{"--check", "--api-base", srv.URL, "--state", statePath}, makeDeps(1000, "", &out, &errBuf))
-	if err != nil {
-		t.Fatalf("--check failed: %v", err)
+	check := func(t *testing.T, flags ...string) string {
+		t.Helper()
+		out.Reset()
+		errBuf.Reset()
+		args := append([]string{"--check", "--api-base", srv.URL, "--state", statePath}, flags...)
+		if err := executeUpdate(args, makeDeps(1000, "", &out, &errBuf)); err != nil {
+			t.Fatalf("--check failed: %v", err)
+		}
+		if len(installedPaths) != 0 || strings.ContainsAny(out.String(), "\t\x1b") {
+			t.Fatalf("unexpected --check output=%q installed=%v", out.String(), installedPaths)
+		}
+		return out.String()
 	}
-	if !strings.Contains(out.String(), "update available") || len(installedPaths) != 0 {
-		t.Fatalf("unexpected --check output=%q installed=%v", out.String(), installedPaths)
+
+	// 1. A missing baseline is not a reported update.
+	if got := check(t); strings.Count(got, "Unavailable") != 2 || strings.Contains(got, "Differs from release") || !strings.Contains(got, "1.0.0-1") {
+		t.Fatalf("unexpected output without recorded SHAs: %q", got)
+	}
+	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
+		t.Fatalf("check must not write release state: %v", err)
 	}
 
 	// 2. Root apply verifies both packages, confirms, installs, and records SHAs.
 	out.Reset()
-	err = executeUpdate([]string{"--api-base", srv.URL, "--state", statePath}, makeDeps(0, "y\n", &out, &errBuf))
+	err := executeUpdate([]string{"--api-base", srv.URL, "--state", statePath}, makeDeps(0, "y\n", &out, &errBuf))
 	if err != nil {
 		t.Fatalf("apply failed: %v", err)
 	}
@@ -107,6 +120,33 @@ func TestUpdate_CheckApplyAndUpToDate(t *testing.T) {
 	if !strings.Contains(out.String(), "Already up to date (v1.1.0)") || len(installedPaths) != 0 {
 		t.Fatalf("expected up-to-date, got output=%q installed=%v", out.String(), installedPaths)
 	}
+	if got := check(t); strings.Count(got, "Matches release") != 2 || strings.Contains(got, shortSHA(fploginSHA)) || strings.Contains(got, ".pkg.tar.zst") {
+		t.Fatalf("unexpected compact check with matching SHAs: %q", got)
+	}
+
+	oldSHA := sha256Hex([]byte("previous sddm artifact"))
+	state := releaseState{Packages: map[string]string{"fplogin-git": fploginSHA, "sddm-fplogin": oldSHA}}
+	if err := saveReleaseState(statePath, state); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(t, "--verbose"); !strings.Contains(got, "Differs from release") || !strings.Contains(got, oldSHA) || !strings.Contains(got, sddmSHA) || !strings.Contains(got, "sddm-fplogin-0.21.0-7-x86_64.pkg.tar.zst") {
+		t.Fatalf("unexpected verbose check with changed SHA: %q", got)
+	}
+
+	t.Run("unreadable state", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can read the fixture regardless of mode")
+		}
+		if err := os.Chmod(statePath, 0); err != nil {
+			t.Fatal(err)
+		}
+		if got := check(t); strings.Count(got, "Unavailable") != 2 || strings.Contains(got, "Differs from release") {
+			t.Fatalf("unexpected output for unreadable state: %q", got)
+		}
+		if got := errBuf.String(); !strings.Contains(got, "permission denied") || strings.Contains(got, "sudo") {
+			t.Fatalf("expected a warning without a sudo command for custom state: %q", got)
+		}
+	})
 }
 
 func TestUpdate_RejectsSHA256MismatchBeforeInstall(t *testing.T) {
