@@ -1,6 +1,6 @@
 # Maintainer: Agustin Monetti <agmonetti@github>
 pkgname=fplogin-git
-pkgver=1.0.2.r283.2f50623
+pkgver=1.0.3.r292.4af21a4
 pkgrel=1
 pkgdesc="Biometric Fingerprint Authentication Suite for Linux Display Managers"
 arch=('x86_64' 'aarch64')
@@ -14,10 +14,10 @@ optdepends=(
 )
 provides=('fplogin')
 conflicts=('fplogin')
-_commit=2f5062378a24e77d8782ef93b8ffaf00ac482a73
+_commit=4af21a40a5cd6875e276ff79044aecde81c91790
 # Stage with git archive --format=tar --prefix=fplogin/ at this exact revision.
 source=("fplogin-${_commit}.tar")
-sha256sums=('a810f50cfa1e1b3f33d73ede7e6e34786b1e161028c86774f083e3a934c58092')
+sha256sums=('223345eb22c7e75d5802ec26b9aede3e93f79040acdc25c1f8a04494bf4ee437')
 
 build() {
     cd "${srcdir}/fplogin"
