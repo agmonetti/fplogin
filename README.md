@@ -70,6 +70,7 @@ Run `fplogin analyze` for the full evidence or `fplogin analyze --json` for mach
 
 - [Emergency Recovery Guide](docs/EMERGENCY_RECOVERY.md) — TTY fallback, `fplogin recover`, clean uninstall, and rollback to stock SDDM
 - [Supported Versions & Hardware](docs/SUPPORTED_VERSIONS.md) — distros, SDDM/Qt versions, and reference Synaptics `06cb:00bd` notes
+- [Project Dashboard (screenshot)](docs/assets/dashboard.png)
 - [Threat Model](docs/security/THREAT_MODEL.md) · [Validation Review (v1.0.0)](docs/reviews/sprint-7.md) · [Upstream SDDM Proposal](adapters/sddm/upstream-pr/PR_DESCRIPTION.md)
 
 `fplogin` CLI, core, workers, and contracts are **MIT** ([LICENSE](LICENSE)). The SDDM patch series and `sddm-fplogin` package are **GPL-2.0-or-later** (bundled theme assets include `CC-BY-3.0` where noted).
