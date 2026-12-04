@@ -53,10 +53,12 @@ fplogin analyze                                                    # audit keyri
 fplogin config show                                                # inspect persistent SDDM fingerprint settings
 sudo fplogin config set --overlay true --retry-key F8 --timeout 30 # toggle status pill, retry key, timeout (5..120 s) or theme
 sudo fplogin status                                                # verify manifest & installed file checksums
-fplogin update --check                                             # check latest GitHub Release against SHA256SUMS
+fplogin update --check                                             # compare recorded checksums with the latest release
 sudo fplogin update                                                # download, verify SHA-256, and apply updates
 sudo fplogin uninstall                                             # restore recorded pre-fplogin state (or `recover` if interrupted)
 ```
+
+`fplogin update --check` compares recorded checksums with the selected release, not with files on disk. An unavailable checksum does not mean an update is available. Add `--verbose` for artifact names and SHA-256 values.
 
 ---
 
