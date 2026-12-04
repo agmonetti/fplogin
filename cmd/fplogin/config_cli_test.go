@@ -2,9 +2,45 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestCLI_ConfigSettingsOutput(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "fplogin")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build fplogin: %v\n%s", err, out)
+	}
+	path := filepath.Join(dir, "90-fplogin.conf")
+	run := func(action string, flags ...string) string {
+		t.Helper()
+		args := append([]string{"config", action, "--path", path}, flags...)
+		out, err := exec.Command(bin, args...).Output()
+		if err != nil {
+			t.Fatalf("config %s: %v (%q)", action, err, out)
+		}
+		if strings.ContainsRune(string(out), '\x1b') {
+			t.Fatalf("redirected config output contains escape sequences: %q", out)
+		}
+		return string(out)
+	}
+	if got := run("show"); !strings.Contains(got, "not found; showing defaults") || !strings.Contains(got, "30 s") {
+		t.Fatalf("missing-file output: %q", got)
+	}
+	flags := []string{"--overlay", "true", "--retry-key", "F8", "--timeout", "30"}
+	if got := run("set", flags...); !strings.Contains(got, "Disabled → Enabled") || !strings.Contains(got, "F4 → F8") || strings.Contains(got, "Scan timeout") {
+		t.Fatalf("expected only changed settings, got %q", got)
+	}
+	if got := run("show"); strings.Contains(got, "showing defaults") || !strings.Contains(got, "F8") || !strings.Contains(got, "Keep existing theme") {
+		t.Fatalf("saved settings output: %q", got)
+	}
+	if got := run("set", flags...); !strings.Contains(got, "No settings changed.") || strings.Contains(got, "Status overlay") {
+		t.Fatalf("unchanged settings output: %q", got)
+	}
+}
 
 func TestPersistentConfigRoundTripAndSymlinkRejection(t *testing.T) {
 	dir := t.TempDir()
