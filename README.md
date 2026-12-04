@@ -48,6 +48,8 @@ sudo fplogin install
 
 ## Everyday commands
 
+Run `fplogin --help` to find commands by task, or `fplogin <command> --help` for options and privilege requirements.
+
 ```bash
 fplogin analyze --summary                                          # show login impacts, actions & limits (read-only)
 fplogin config show                                                # inspect persistent SDDM fingerprint settings
