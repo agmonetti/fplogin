@@ -477,22 +477,22 @@ func liveInstall(args []string) {
 	activate := fs.Bool("activate", false, "start sddm.service immediately (and stop active conflicting DM) instead of waiting for next boot")
 	approvePlan := fs.String("approve-plan", "", "exact 64-hex SHA-256 plan digest to approve non-interactively")
 	approveReplaceDM := fs.Bool("approve-replace-dm", false, "explicitly approve disabling/stopping a conflicting alternative display manager")
-	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, `Usage:
-  fplogin install --dry-run [--target ADAPTER_ID/TARGET_ID]
+	setFlagUsage(fs, `Usage:
+  fplogin install --dry-run [--target ADAPTER_ID/INSTANCE_ID]
   sudo fplogin install [--artifacts-dir DIR] [flags]
 
-Flags for live installation (root required):
+Preview as an ordinary user. A live install requires root and plan approval.
+The flags below are for live installation; see 'fplogin install --dry-run --help' for preview flags.
+
+Example: fplogin install --dry-run
 `)
-		fs.PrintDefaults()
-	}
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fs.Usage()
 		os.Exit(2)
 	}
 	if err := requireRoot("install"); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\nTo preview without making changes: fplogin install --dry-run\n", err)
 		os.Exit(1)
 	}
 	var absArtifacts string
@@ -591,10 +591,13 @@ func runUninstall(args []string) {
 	modifiedPolicy := fs.String("modified-files", string(install.ModifiedFilePreserve), "policy for locally modified files: preserve, refuse, or restore")
 	removeShared := fs.Bool("remove-shared-deps", false, "also remove shared dependencies (e.g. qt5-*) that were absent before installation")
 	yes := fs.Bool("yes", false, "confirm uninstallation non-interactively")
-	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: sudo fplogin uninstall [flags]\n\nRestores the pre-fplogin baseline recorded in /var/lib/fplogin/manifest.json.\n\nFlags:\n")
-		fs.PrintDefaults()
-	}
+	setFlagUsage(fs, `Usage: sudo fplogin uninstall [flags]
+
+Restores the pre-fplogin baseline recorded in /var/lib/fplogin/manifest.json.
+By default, locally modified files are preserved.
+
+Example: sudo fplogin uninstall --modified-files preserve
+`)
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fs.Usage()
@@ -665,7 +668,7 @@ func runUninstall(args []string) {
 func runRecover(args []string) {
 	fs := flag.NewFlagSet("recover", flag.ExitOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: sudo fplogin recover\n\nReconciles any interrupted fplogin install or uninstall transaction from /var/lib/fplogin.\n")
+		fmt.Fprint(fs.Output(), "Usage: sudo fplogin recover\n\nReconciles any interrupted fplogin install or uninstall transaction from /var/lib/fplogin.\nRequires root; run after an interrupted transaction before attempting another install or uninstall.\n")
 	}
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {

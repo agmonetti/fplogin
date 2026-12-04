@@ -148,24 +148,22 @@ func executeUpdate(args []string, deps updateDeps) error {
 	fs.SetOutput(deps.stderr)
 	checkOnly := fs.Bool("check", false, "Compare release and recorded SHA-256 checksums without installing (unprivileged)")
 	verbose := fs.Bool("verbose", false, "Show artifact names and SHA-256 checksums with --check")
-	yes := fs.Bool("yes", false, "Skip interactive confirmation before running pacman -U")
+	yes := fs.Bool("yes", false, "Skip interactive confirmation before installing verified artifacts")
 	repo := fs.String("repo", defaultUpdateRepo, "GitHub owner/repo to query for releases")
 	tag := fs.String("tag", "", "Specific release tag to fetch (default: latest)")
 	webBase := fs.String("web-base", defaultGitHubWebBase, "GitHub web base URL (used by default to avoid REST API rate limits)")
 	apiBase := fs.String("api-base", defaultGitHubAPIBase, "Optional GitHub REST API base URL override")
 	statePath := fs.String("state", defaultUpdateStatePath, "Path to local release SHA-256 state file")
-	fs.Usage = func() {
-		fmt.Fprintf(deps.stderr, `Usage:
-  fplogin update --check [--verbose] [--repo OWNER/REPO] [--tag TAG] [--state PATH]
-  sudo fplogin update [--yes] [--repo OWNER/REPO] [--tag TAG] [--state PATH]
+	setFlagUsage(fs, `Usage:
+  fplogin update --check [--verbose] [flags]
+  sudo fplogin update [flags]
 
-Compares SHA-256 checksums from the latest GitHub Release against the locally
-recorded release state and updates changed Arch packages after verification.
+Compares SHA-256 checksums from a GitHub Release against locally recorded checksums.
+Checking does not install anything; reading the recorded checksums may require root.
+Applying an update requires root and verifies the downloads before installing.
 
-Flags:
+Example: fplogin update --check --verbose
 `)
-		fs.PrintDefaults()
-	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -181,7 +179,7 @@ Flags:
 		return errors.New("--verbose requires --check")
 	}
 	if !*checkOnly && deps.getEuid() != 0 {
-		return errors.New("requires root privileges (use --check for unprivileged check)")
+		return errors.New("requires root privileges to apply updates.\nTo check without installing: fplogin update --check")
 	}
 	if !repoPattern.MatchString(*repo) {
 		return fmt.Errorf("invalid --repo %q (expected owner/repo)", *repo)

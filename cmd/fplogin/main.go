@@ -32,6 +32,9 @@ func main() {
 		runConfig(args)
 	case "components":
 		fs := flag.NewFlagSet("components", flag.ExitOnError)
+		fs.Usage = func() {
+			fmt.Fprint(fs.Output(), "Usage: fplogin components\n\nList packaged providers and adapters. Read-only. Run without sudo.\n")
+		}
 		_ = fs.Parse(args)
 		if fs.NArg() != 0 {
 			fs.Usage()
@@ -59,37 +62,65 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Fprintf(os.Stderr, `fplogin — Fingerprint display manager integration orchestrator
+	fmt.Fprint(os.Stderr, `fplogin — Fingerprint login for display managers
 
-Usage:
-  fplogin <subcommand> [flags]
+Usage: fplogin <command> [flags]
 
-Subcommands:
-  install     Install/configure fplogin (--dry-run preview; root required for live install)
-  uninstall   Transactionally restore the pre-fplogin baseline from manifest (root required)
-  recover     Reconcile any interrupted install or uninstall transaction from disk (root required)
-  update      Check or apply GitHub Release updates verified by SHA-256 (--check unprivileged; apply requires root)
-  status      Display current installation state from manifest (read-only)
-  analyze     Inspect password-derived facilities impacted by biometric login (read-only)
-  config      Show or persistently update SDDM fingerprint drop-in settings
-  components  List packaged providers and adapters (read-only, unprivileged)
-  version     Show version information
-  help        Show this help message
+Inspect (read-only)
+  analyze --summary   Show login impacts, actions, and limitations
+  status              Check recorded file checksums (may need sudo)
+  components          List packaged providers and adapters
+  install --dry-run   Preview installation without sudo
+  update --check      Compare recorded checksums with a release
 
-Run 'fplogin <subcommand> --help' for flags on a specific subcommand.
+Configure SDDM
+  config show         Read persistent fingerprint settings
+  config set          Change system settings (requires sudo)
+
+Maintain (requires sudo)
+  install             Install or repair fplogin
+  update              Verify and apply release updates
+  uninstall           Restore the state recorded before installation
+  recover             Reconcile an interrupted install or uninstall
+
+Other
+  version             Show the CLI version
+  help                Show this help
+
+Run 'fplogin <command> --help' for usage and examples.
 `)
+}
+
+func setFlagUsage(fs *flag.FlagSet, usage string) {
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), usage)
+		fmt.Fprintln(fs.Output(), "\nFlags:")
+		fs.PrintDefaults()
+	}
 }
 
 func runStatus(args []string) {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
-	manifestPath := fs.String("manifest", "/var/lib/fplogin/manifest.json", "Path to install manifest")
+	const systemManifest = systemStateRoot + "/manifest.json"
+	manifestPath := fs.String("manifest", systemManifest, "Path to install manifest")
+	setFlagUsage(fs, `Usage: fplogin status [--manifest FILE]
+
+Check the checksums of files listed in the installation manifest. Read-only.
+The system manifest normally requires root: sudo fplogin status
+`)
 	_ = fs.Parse(args)
 
 	m, err := manifest.Load(*manifestPath)
 	if err != nil {
-		if errors.Is(err, manifest.ErrManifestNotFound) {
+		switch {
+		case errors.Is(err, manifest.ErrManifestNotFound):
 			fmt.Fprintf(os.Stderr, "No installation manifest found at %q.\n", *manifestPath)
-		} else {
+		case errors.Is(err, os.ErrPermission):
+			fmt.Fprintf(os.Stderr, "Permission denied reading installation manifest at %q.\n", *manifestPath)
+			if *manifestPath == systemManifest && os.Geteuid() != 0 {
+				fmt.Fprintln(os.Stderr, "To verify without making changes: sudo fplogin status")
+			}
+		default:
 			fmt.Fprintf(os.Stderr, "Cannot load installation manifest at %q: %v\n", *manifestPath, err)
 		}
 		os.Exit(1)

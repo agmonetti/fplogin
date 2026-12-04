@@ -30,6 +30,15 @@ func runAnalyze(args []string) {
 	service := fs.String("service", "", "Display manager PAM service name to inspect (auto-detected if omitted)")
 	user := fs.String("user", "", "Target user to inspect for wallets and encrypted storage")
 	manifestPath := fs.String("manifest", filepath.Join(systemStateRoot, "manifest.json"), "Path to installed fplogin manifest")
+	setFlagUsage(fs, `Usage: fplogin analyze [--summary | --json] [flags]
+
+Read-only analysis of fingerprint vs. password login. No sudo required;
+check the report's limitations for gaps in what was inspected.
+
+Examples:
+  fplogin analyze --summary
+  fplogin analyze --json
+`)
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fs.Usage()
