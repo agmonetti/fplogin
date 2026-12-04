@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -86,29 +87,45 @@ func runStatus(args []string) {
 
 	m, err := manifest.Load(*manifestPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "No active fplogin installation found at %s: %v\n", *manifestPath, err)
+		if errors.Is(err, manifest.ErrManifestNotFound) {
+			fmt.Fprintf(os.Stderr, "No installation manifest found at %q.\n", *manifestPath)
+		} else {
+			fmt.Fprintf(os.Stderr, "Cannot load installation manifest at %q: %v\n", *manifestPath, err)
+		}
 		os.Exit(1)
 	}
 
-	fmt.Printf("fplogin Installation Status\n")
-	fmt.Printf("  Version:          %s\n", m.FPLoginVersion)
-	fmt.Printf("  Installed At:     %s\n", m.InstalledAt)
-	fmt.Printf("  Target DM:        %s (%s)\n", m.Target.DisplayName, m.Target.DMID)
-	fmt.Printf("  Adapter:          %s v%s\n", m.Adapter.ID, m.Adapter.Version)
-	fmt.Printf("  Platform:         %s v%s\n", m.PlatformProvider.ID, m.PlatformProvider.Version)
-	fmt.Printf("  Mode:             %s\n", m.AcceptedPlan.Mode)
-	fmt.Printf("  Installed Files:  %d\n", len(m.InstalledFiles))
-	fmt.Printf("  Verification:     %s (verified at %s)\n", m.Verification.ReportID, m.Verification.VerifiedAt)
-
+	fmt.Println("fplogin Installation Status")
 	mismatches, err := manifest.VerifyFiles(m)
-	if err != nil {
-		fmt.Printf("  Integrity:        Warning: could not verify files: %v\n", err)
-	} else if len(mismatches) == 0 {
-		fmt.Printf("  Integrity:        Intact (all file checksums match)\n")
-	} else {
-		fmt.Printf("  Integrity:        Mismatches detected (%d modified/missing files)\n", len(mismatches))
+	switch {
+	case err != nil:
+		fmt.Printf("  Integrity:            Not verified: %v\n", err)
+	case len(m.InstalledFiles) == 0:
+		fmt.Println("  Integrity:            No files recorded in the installation manifest")
+	case len(mismatches) == 0:
+		fmt.Println("  Integrity:            Intact (all file checksums match)")
+	default:
+		fmt.Printf("  Integrity:            Mismatches detected (%d files modified or missing)\n", len(mismatches))
 		for _, mm := range mismatches {
-			fmt.Printf("    - %s: %s\n", mm.Kind, mm.Path)
+			label := "Missing"
+			if mm.Kind == "modified" {
+				label = "Modified since installation"
+			}
+			fmt.Printf("    - %s: %s\n", label, mm.Path)
 		}
 	}
+
+	fmt.Printf(`
+  CLI version:          %s
+  Version at install:   %s
+  Installed at:         %s
+  Target DM:            %s (%s)
+  Adapter:              %s v%s
+  Platform:             %s v%s
+  Install mode:         %s
+  Files in manifest:    %d
+  Install verification: %s (%s)
+`, version, m.FPLoginVersion, m.InstalledAt, m.Target.DisplayName, m.Target.DMID,
+		m.Adapter.ID, m.Adapter.Version, m.PlatformProvider.ID, m.PlatformProvider.Version,
+		m.AcceptedPlan.Mode, len(m.InstalledFiles), m.Verification.ReportID, m.Verification.VerifiedAt)
 }

@@ -25,6 +25,7 @@ import (
 func runAnalyze(args []string) {
 	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
 	outputJSON := fs.Bool("json", false, "Output report as JSON")
+	summary := fs.Bool("summary", false, "Show impacts, actions, and limitations without evidence details")
 	root := fs.String("root", "/", "Root filesystem directory (non-'/' runs in offline fixture mode)")
 	service := fs.String("service", "", "Display manager PAM service name to inspect (auto-detected if omitted)")
 	user := fs.String("user", "", "Target user to inspect for wallets and encrypted storage")
@@ -32,6 +33,10 @@ func runAnalyze(args []string) {
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		fs.Usage()
+		os.Exit(2)
+	}
+	if *summary && *outputJSON {
+		fmt.Fprintln(os.Stderr, "Error: choose either --summary or --json")
 		os.Exit(2)
 	}
 
@@ -64,6 +69,10 @@ func runAnalyze(args []string) {
 		return
 	}
 
+	if *summary {
+		fmt.Print(report.FormatSummary(rep))
+		return
+	}
 	fmt.Print(report.FormatTerminal(rep))
 }
 

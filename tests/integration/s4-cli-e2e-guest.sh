@@ -169,7 +169,8 @@ pacman -Q sddm-fplogin | grep -Fq 'sddm-fplogin 0.21.0-3.1'
 ! pacman -Q | grep -Eq '^sddm '
 sha256sum -c --quiet /run/cli-stock-pins
 sha256sum -c --quiet /run/cli-local-pins
-/usr/bin/fplogin status | grep -Fq 'Intact (all file checksums match)'
+# Read all stdout: integrity now appears before the metadata, and grep -q can SIGPIPE the CLI.
+/usr/bin/fplogin status | grep -F 'Intact (all file checksums match)' >/dev/null
 systemctl is-enabled sddm.service | grep -Fxq enabled
 verify_console_login "case2-stock-installed"
 
@@ -184,14 +185,14 @@ printf '%s\n' "$reinstall_out" | grep -Fq 'Mode:           reinstall'
 
 # 2e. Delete theme drop-in -> repair restores it cleanly.
 rm -f /etc/sddm.conf.d/90-fplogin.conf
-/usr/bin/fplogin status | grep -Fq 'Mismatches detected'
+/usr/bin/fplogin status | grep -F 'Mismatches detected' >/dev/null
 rc=0
 out=$(/usr/bin/fplogin install --artifacts-dir /opt/artifacts 2>&1) || rc=$?
 test "$rc" -eq 1
 repair_digest=$(printf '%s\n' "$out" | extract_digest)
 repair_out=$(/usr/bin/fplogin install --artifacts-dir /opt/artifacts --approve-plan "$repair_digest")
 printf '%s\n' "$repair_out" | grep -Fq 'Mode:           repair'
-/usr/bin/fplogin status | grep -Fq 'Intact (all file checksums match)'
+/usr/bin/fplogin status | grep -F 'Intact (all file checksums match)' >/dev/null
 
 # 2f. Transactional uninstall restores exact stock SDDM baseline.
 /usr/bin/fplogin uninstall --yes --remove-shared-deps
@@ -219,7 +220,7 @@ test "${#nodm_digest}" -eq 64
 /usr/bin/fplogin install --artifacts-dir /opt/artifacts-nodm --activate --approve-plan "$nodm_digest"
 systemctl is-enabled sddm.service | grep -Fxq enabled
 systemctl is-active sddm.service | grep -Fxq active
-/usr/bin/fplogin status | grep -Fq 'Intact (all file checksums match)'
+/usr/bin/fplogin status | grep -F 'Intact (all file checksums match)' >/dev/null
 verify_console_login "case3-nodm-active"
 
 /usr/bin/fplogin uninstall --yes --remove-shared-deps
@@ -261,7 +262,7 @@ systemctl is-enabled sddm.service | grep -Fxq enabled
 systemctl is-active sddm.service | grep -Fxq active
 ! systemctl is-enabled --quiet greetd.service
 ! systemctl is-active --quiet greetd.service
-/usr/bin/fplogin status | grep -Fq 'Intact (all file checksums match)'
+/usr/bin/fplogin status | grep -F 'Intact (all file checksums match)' >/dev/null
 verify_console_login "case4-greetd-replaced"
 
 # Uninstall restores greetd.service enabled + active!

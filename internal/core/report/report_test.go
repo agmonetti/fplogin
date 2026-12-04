@@ -105,6 +105,67 @@ func TestFormatTerminal(t *testing.T) {
 	}
 }
 
+func TestFormatTerminal_DeduplicatesDisplayOnly(t *testing.T) {
+	r := sampleReport()
+	first := r.Findings[0].Evidence[0]
+	repeated, failed := first, first
+	repeated.Timestamp = "2026-11-25T12:00:00Z"
+	failed.Error = "permission denied"
+	r.Findings[0].Evidence = append(r.Findings[0].Evidence, repeated, failed)
+
+	out := FormatTerminal(r)
+	if strings.Count(out, "session optional pam_kwallet5.so\n") != 1 || !strings.Contains(out, "(error: permission denied)") {
+		t.Fatalf("expected one identical visible line and separate error: %q", out)
+	}
+	data, err := FormatJSON(r)
+	if err != nil || strings.Count(string(data), "session optional pam_kwallet5.so") != 3 {
+		t.Fatalf("structured evidence changed: %v (%q)", err, data)
+	}
+}
+
+func TestFormatSummary(t *testing.T) {
+	r := sampleReport()
+	impact := r.Findings[0]
+	info := analyzerv1.Finding{
+		Component:              analyzerv1.Component{Label: "Encrypted home"},
+		Impact:                 analyzerv1.Impact{Severity: "informational"},
+		Confidence:             "unknown",
+		FingerprintLoginImpact: "Could not confirm the login-time unlock method",
+	}
+	ready := analyzerv1.Finding{
+		Component:              analyzerv1.Component{Label: "Fingerprint reader"},
+		Impact:                 analyzerv1.Impact{Severity: "none"},
+		Confidence:             "confirmed",
+		FingerprintLoginImpact: "Reader and enrolled prints detected",
+	}
+	blocked := analyzerv1.Finding{
+		Component:              analyzerv1.Component{Label: "Required volume"},
+		Impact:                 analyzerv1.Impact{Severity: "blocked"},
+		Confidence:             "likely",
+		FingerprintLoginImpact: "Requires login password",
+	}
+	r.Findings = []analyzerv1.Finding{ready, impact, info, blocked}
+	r.Limitations = append(r.Limitations, analyzerv1.Limitation{Code: "storage_read_error", Message: "Permission denied reading /etc/crypttab"})
+
+	out := FormatSummary(r)
+	previous := -1
+	for _, want := range []string{"display-manager session only", "[BLOCKED / likely]", "[DEGRADED / confirmed]", "KWallet remains locked", "Unlock manually", "[INFORMATIONAL / unknown]", "[NO IMPACT / confirmed] Fingerprint reader:", "Reader and enrolled prints detected", "Permission denied reading /etc/crypttab", "Run without --summary"} {
+		at := strings.Index(out, want)
+		if at <= previous {
+			t.Fatalf("missing or out-of-order %q in summary:\n%s", want, out)
+		}
+		previous = at
+	}
+	if strings.Contains(out, "pam_kwallet5.so") || !strings.Contains(out, "Does not inspect wallet contents") {
+		t.Fatalf("summary should hide evidence but keep limitations: %q", out)
+	}
+
+	r.Findings = nil
+	if out := FormatSummary(r); !strings.Contains(out, "does not guarantee identical behavior") || !strings.Contains(out, "storage_read_error") {
+		t.Fatalf("empty summary must still disclose uncertainty and limitations: %q", out)
+	}
+}
+
 func TestFormatTerminal_CleanSystemNoFalseSafetyOverclaim(t *testing.T) {
 	r := sampleReport()
 	r.Findings = []analyzerv1.Finding{}

@@ -43,35 +43,69 @@ func FormatTerminal(r analyzerv1.Report) string {
 
 			if len(f.Evidence) > 0 {
 				b.WriteString("  Evidence:\n")
+				seen := make(map[string]struct{}, len(f.Evidence))
 				for _, ev := range f.Evidence {
-					obs := ev.ObservedValue
-					if strings.Contains(obs, "\n") {
-						obs = strings.ReplaceAll(obs, "\n", " | ")
-					}
+					obs := strings.ReplaceAll(ev.ObservedValue, "\n", " | ")
+					line := fmt.Sprintf("    - [%s] %s (%s): %s", ev.Source, ev.Subject, ev.Kind, obs)
 					if ev.Error != "" {
-						b.WriteString(fmt.Sprintf("    - [%s] %s (%s): %s (error: %s)\n", ev.Source, ev.Subject, ev.Kind, obs, ev.Error))
-					} else {
-						b.WriteString(fmt.Sprintf("    - [%s] %s (%s): %s\n", ev.Source, ev.Subject, ev.Kind, obs))
+						line += fmt.Sprintf(" (error: %s)", ev.Error)
+					}
+					if _, duplicate := seen[line]; !duplicate {
+						seen[line] = struct{}{}
+						fmt.Fprintln(&b, line)
 					}
 				}
 			}
 
-			if f.SuggestedAction != nil {
-				b.WriteString(fmt.Sprintf("  Action:      %s\n", f.SuggestedAction.Description))
-				if f.SuggestedAction.NextStep != "" {
-					b.WriteString(fmt.Sprintf("  Next Step:   %s\n", f.SuggestedAction.NextStep))
-				}
-			}
+			writeAction(&b, f.SuggestedAction)
 		}
 	}
 
-	if len(r.Limitations) > 0 {
-		b.WriteString("\nLimitations / Unscanned Scope:\n")
-		for _, lim := range r.Limitations {
-			b.WriteString(fmt.Sprintf("  - [%s] %s\n", lim.Code, lim.Message))
-		}
-	}
-
+	writeLimitations(&b, r.Limitations)
 	b.WriteString("─────────────────────────────────────────────────────────────\n")
 	return b.String()
+}
+
+// FormatSummary puts findings that may affect login or session setup first.
+func FormatSummary(r analyzerv1.Report) string {
+	var b strings.Builder
+	b.WriteString("Fingerprint login summary — display-manager session only\n")
+	if len(r.Findings) == 0 {
+		b.WriteString("\nNo findings in the inspected scope; this does not guarantee identical behavior.\n")
+	}
+	for _, severity := range []string{"blocked", "degraded", "informational", "none"} {
+		for _, f := range r.Findings {
+			if f.Impact.Severity != severity {
+				continue
+			}
+			if severity == "none" {
+				fmt.Fprintf(&b, "\n[NO IMPACT / %s] %s: %s\n", f.Confidence, f.Component.Label, f.FingerprintLoginImpact)
+			} else {
+				fmt.Fprintf(&b, "\n[%s / %s] %s\n", strings.ToUpper(severity), f.Confidence, f.Component.Label)
+				fmt.Fprintf(&b, "  Fingerprint: %s\n  Vs Password: %s\n", f.FingerprintLoginImpact, f.PasswordLoginComparison)
+			}
+			writeAction(&b, f.SuggestedAction)
+		}
+	}
+	writeLimitations(&b, r.Limitations)
+	b.WriteString("\nRun without --summary for full findings and evidence.\n")
+	return b.String()
+}
+
+func writeAction(b *strings.Builder, action *analyzerv1.SuggestedAction) {
+	if action != nil {
+		fmt.Fprintf(b, "  Action:      %s\n", action.Description)
+		if action.NextStep != "" {
+			fmt.Fprintf(b, "  Next Step:   %s\n", action.NextStep)
+		}
+	}
+}
+
+func writeLimitations(b *strings.Builder, limitations []analyzerv1.Limitation) {
+	if len(limitations) > 0 {
+		b.WriteString("\nLimitations / Unscanned Scope:\n")
+		for _, lim := range limitations {
+			fmt.Fprintf(b, "  - [%s] %s\n", lim.Code, lim.Message)
+		}
+	}
 }

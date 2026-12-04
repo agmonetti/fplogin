@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fplogin/internal/core/install"
+	"fplogin/internal/core/manifest"
 	adapterv1 "fplogin/internal/protocol/adapter/v1"
 	analyzerv1 "fplogin/internal/protocol/analyzer/v1"
 	platformv1 "fplogin/internal/protocol/platform/v1"
@@ -47,6 +48,7 @@ func TestCLISafeguardsAndHelp(t *testing.T) {
 		{[]string{"recover", "--help"}, 0, "Reconciles any interrupted"},
 		{[]string{"status", "--help"}, 0, "Path to install manifest"},
 		{[]string{"analyze", "--help"}, 0, "Output report as JSON"},
+		{[]string{"analyze", "--summary", "--json"}, 2, "choose either --summary or --json"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -66,6 +68,60 @@ func TestCLISafeguardsAndHelp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCLI_Status(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "fplogin")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build fplogin: %v\n%s", err, out)
+	}
+	m, err := manifest.Load("../../contracts/manifest/v1/examples/install-manifest.valid.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("[General]\nFingerprintStatusOverlay=false\n")
+	configPath := filepath.Join(dir, "90-fplogin.conf")
+	m.InstalledFiles[0].Path = configPath
+	m.InstalledFiles[0].SHA256 = sha256Hex(data)
+	m.InstalledFiles[0].Size = int64(len(data))
+	path := filepath.Join(dir, "manifest.json")
+	if err := manifest.Publish(path, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		out, err := exec.Command(bin, "status", "--manifest", path).Output()
+		rows := strings.SplitN(string(out), "\n", 3)
+		if err != nil || len(rows) < 3 || !strings.Contains(rows[1], "Integrity:") || !strings.Contains(string(out), want) ||
+			!strings.Contains(rows[2], "CLI version:          "+version) || !strings.Contains(rows[2], "Version at install:   "+m.FPLoginVersion) || strings.ContainsRune(string(out), '\x1b') {
+			t.Fatalf("status should report %q above separately labeled versions: %v (%q)", want, err, out)
+		}
+	}
+	check("Intact (all file checksums match)")
+	if out, err := exec.Command(bin, "config", "set", "--path", configPath, "--overlay", "true").CombinedOutput(); err != nil {
+		t.Fatalf("config set: %v (%q)", err, out)
+	}
+	check("Modified since installation: " + configPath)
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(configPath, 0); err != nil {
+			t.Fatal(err)
+		}
+		check("Not verified:")
+	}
+	if err := os.Remove(configPath); err != nil {
+		t.Fatal(err)
+	}
+	check("Missing: " + configPath)
+
+	m.InstalledFiles = m.InstalledFiles[:0]
+	if err := manifest.Publish(path, m); err != nil {
+		t.Fatal(err)
+	}
+	check("No files recorded in the installation manifest")
 }
 
 func TestCLI_AnalyzeOfflineFixtureUsesPasswdAndNonZeroMetadata(t *testing.T) {
@@ -92,7 +148,8 @@ func TestCLI_AnalyzeOfflineFixtureUsesPasswdAndNonZeroMetadata(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "analyze", "--root", tmpRoot, "--service", "sddm", "--user", "alice", "--json").CombinedOutput()
+	args := []string{"analyze", "--root", tmpRoot, "--service", "sddm", "--user", "alice"}
+	out, err := exec.CommandContext(ctx, bin, append(args, "--json")...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("fplogin analyze failed: %v\n%s", err, out)
 	}
@@ -129,6 +186,14 @@ func TestCLI_AnalyzeOfflineFixtureUsesPasswdAndNonZeroMetadata(t *testing.T) {
 	}
 	if !hasOfflineLim {
 		t.Errorf("expected offline_root_mode limitation, got %+v", rep.Limitations)
+	}
+
+	out, err = exec.CommandContext(ctx, bin, append(args, "--summary")...).Output()
+	text := string(out)
+	if err != nil || !strings.HasPrefix(text, "Fingerprint login summary") ||
+		!strings.Contains(text, "[DEGRADED / confirmed]") || !strings.Contains(text, "offline_root_mode") ||
+		strings.Contains(text, "  Evidence:") || strings.Contains(text, "DO_NOT_LEAK_SECRET") || strings.ContainsRune(text, '\x1b') {
+		t.Fatalf("unexpected analyze --summary output: %v (%q)", err, out)
 	}
 }
 
