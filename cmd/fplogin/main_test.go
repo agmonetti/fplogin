@@ -31,23 +31,30 @@ func TestCLISafeguardsAndHelp(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"install"}, 1, "Error: install requires root privileges"},
+		{[]string{"install"}, 1, "To preview without making changes: fplogin install --dry-run"},
 		{[]string{"install", "--artifacts-dir", "/nonexistent"}, 1, "Error: install requires root privileges"},
 		{[]string{"install", "--yes", "--adapter-dir", "/nonexistent"}, 2, "flag provided but not defined"},
 		{[]string{"uninstall"}, 1, "Error: uninstall requires root privileges"},
 		{[]string{"uninstall", "--yes"}, 1, "Error: uninstall requires root privileges"},
 		{[]string{"uninstall", "--force", "--manifest", "/nonexistent"}, 2, "flag provided but not defined"},
 		{[]string{"recover"}, 1, "Error: recover requires root privileges"},
-		{[]string{"update"}, 1, "Error: update: requires root privileges"},
-		{[]string{"update", "--help"}, 0, "Compares SHA-256 checksums"},
+		{[]string{"update"}, 1, "To check without installing: fplogin update --check"},
+		{[]string{"update", "--help"}, 0, "Example: fplogin update --check --verbose"},
+		{[]string{"config", "set", "--overlay", "true"}, 1, "To inspect without changing settings: fplogin config show"},
 		{[]string{"install", "--dry-run", "--yes"}, 2, "flag provided but not defined"},
 		{[]string{"install", "--dry-run", "--adapter-dir=/nonexistent"}, 2, "flag provided but not defined"},
-		{[]string{"help"}, 0, "recover"},
+		{[]string{"help"}, 0, "Maintain (requires sudo)"},
+		{[]string{"--help"}, 0, "Inspect (read-only)"},
+		{[]string{"components", "--help"}, 0, "Run without sudo"},
+		{[]string{"config", "--help"}, 0, "fplogin config set --help"},
+		{[]string{"config", "show", "--help"}, 0, "show defaults if the file is missing"},
+		{[]string{"config", "set", "--help"}, 0, "Example: sudo fplogin config set --overlay true --retry-key F8"},
 		{[]string{"install", "--help"}, 0, "--artifacts-dir"},
+		{[]string{"install", "--dry-run", "--help"}, 0, "run without sudo"},
 		{[]string{"uninstall", "--help"}, 0, "-modified-files"},
 		{[]string{"recover", "--help"}, 0, "Reconciles any interrupted"},
-		{[]string{"status", "--help"}, 0, "Path to install manifest"},
-		{[]string{"analyze", "--help"}, 0, "Output report as JSON"},
+		{[]string{"status", "--help"}, 0, "The system manifest normally requires root: sudo fplogin status"},
+		{[]string{"analyze", "--help"}, 0, "fplogin analyze [--summary | --json]"},
 		{[]string{"analyze", "--summary", "--json"}, 2, "choose either --summary or --json"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
@@ -86,6 +93,16 @@ func TestCLI_Status(t *testing.T) {
 	m.InstalledFiles[0].SHA256 = sha256Hex(data)
 	m.InstalledFiles[0].Size = int64(len(data))
 	path := filepath.Join(dir, "manifest.json")
+	checkError := func(want string) {
+		t.Helper()
+		cmd := exec.Command(bin, "status", "--manifest", path)
+		out, err := cmd.CombinedOutput()
+		if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 ||
+			!strings.Contains(string(out), want) || strings.Contains(string(out), "sudo fplogin") {
+			t.Fatalf("expected status to exit 1 with %q and no sudo hint for a custom path: %v (%q)", want, err, out)
+		}
+	}
+	checkError("No installation manifest found")
 	if err := manifest.Publish(path, m); err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +139,12 @@ func TestCLI_Status(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("No files recorded in the installation manifest")
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		checkError("Permission denied reading installation manifest")
+	}
 }
 
 func TestCLI_AnalyzeOfflineFixtureUsesPasswdAndNonZeroMetadata(t *testing.T) {

@@ -27,6 +27,10 @@ func runInstall(args []string) {
 	if len(args) > 0 && args[0] == "--dry-run" {
 		fs := flag.NewFlagSet("install --dry-run", flag.ExitOnError)
 		target := fs.String("target", "", "explicit adapter/target pair from preflight output")
+		setFlagUsage(fs, `Usage: fplogin install --dry-run [--target ADAPTER_ID/INSTANCE_ID]
+
+Preview the proposed display-manager changes. Read-only; run without sudo.
+`)
 		_ = fs.Parse(args[1:])
 		if fs.NArg() != 0 {
 			fs.Usage()

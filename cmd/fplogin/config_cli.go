@@ -59,16 +59,26 @@ func runConfig(args []string) {
 
 func printConfigUsage() {
 	fmt.Fprintf(os.Stderr, `Usage:
-  fplogin config [show] [--path FILE]
-  sudo fplogin config set [--auto-legacy true|false] [--overlay true|false] [--retry-key KEY|none] [--timeout 5..120] [--theme preserve|fplogin|<name>]
+  fplogin config [show] [--path FILE]   Read settings without writing
+  sudo fplogin config set [flags]       Change system settings
 
-Persistent settings are stored in %s and survive reboots and package upgrades.
+Settings in %s survive reboots and package upgrades.
+
+Examples:
+  fplogin config show
+  sudo fplogin config set --overlay true --retry-key F8
+
+Run 'fplogin config set --help' for available settings.
 `, defaultConfigDropIn)
 }
 
 func runConfigShow(args []string) {
 	fs := flag.NewFlagSet("config show", flag.ExitOnError)
 	path := fs.String("path", defaultConfigDropIn, "path to SDDM fplogin drop-in")
+	setFlagUsage(fs, `Usage: fplogin config show [--path FILE]
+
+Read persistent settings, or show defaults if the file is missing. No sudo needed for readable files.
+`)
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 {
 		printConfigUsage()
@@ -98,14 +108,21 @@ func runConfigSet(args []string) {
 	retryKey := fs.String("retry-key", "", "key shortcut to retry fingerprint scan on legacy themes (e.g. F4, F8, Ctrl+R, or none)")
 	timeout := fs.Int("timeout", 0, "fingerprint scan deadline in seconds (5..120)")
 	theme := fs.String("theme", "", "theme mode: preserve (keep existing theme), fplogin, or installed theme name")
+	setFlagUsage(fs, `Usage: sudo fplogin config set [flags]
+
+Change at least one fingerprint setting. The system drop-in requires root;
+use --path FILE to operate on a different file.
+
+Example: sudo fplogin config set --overlay true --retry-key F8
+`)
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 || (*autoLegacy == "" && *overlay == "" && *retryKey == "" && *timeout == 0 && *theme == "") {
-		printConfigUsage()
+		fs.Usage()
 		os.Exit(2)
 	}
 
 	if *path == defaultConfigDropIn && os.Geteuid() != 0 {
-		fmt.Fprintln(os.Stderr, "Error: modifying system configuration requires root privileges (use sudo)")
+		fmt.Fprintln(os.Stderr, "Error: modifying system configuration requires root privileges.\nTo inspect without changing settings: fplogin config show")
 		os.Exit(1)
 	}
 
