@@ -874,7 +874,7 @@
     <div class="top-meta-left">
       <span class="top-meta-tag">REPOSITORY: agmonetti/fplogin</span>
       <span>COMMIT: <code id="meta-head">HEAD (main)</code></span>
-      <span>UPDATED: <span id="meta-updated">2026-11-24</span></span>
+      <span>UPDATED: <span id="meta-updated">2026-12-04</span></span>
     </div>
     <div class="top-meta-right">
       <span id="data-source-indicator">SOURCE: metrics.json (Live)</span>
@@ -909,18 +909,18 @@
     <div class="metrics-summary-grid mono">
       <div class="metric-card accent">
         <div class="metric-label">Recorded Items (Non-Acceptance)</div>
-        <div class="metric-val" id="val-pct">98.7%</div>
-        <div class="metric-sub" id="val-fraction">150 / 152 items</div>
+        <div class="metric-val" id="val-pct">100.0%</div>
+        <div class="metric-sub" id="val-fraction">152 / 152 items</div>
       </div>
       <div class="metric-card done">
         <div class="metric-label">Completed (Done)</div>
-        <div class="metric-val" id="val-done" style="color: var(--status-done-text);">150</div>
+        <div class="metric-val" id="val-done" style="color: var(--status-done-text);">152</div>
         <div class="metric-sub">Verified milestones &amp; hardware gates</div>
       </div>
       <div class="metric-card partial">
         <div class="metric-label">Partial (In Progress)</div>
-        <div class="metric-val" id="val-partial" style="color: var(--status-partial-text);">1</div>
-        <div class="metric-sub">Awaiting owner GPG release signature</div>
+        <div class="metric-val" id="val-partial" style="color: var(--status-partial-text);">0</div>
+        <div class="metric-sub">No partial sprint items</div>
       </div>
       <div class="metric-card blocked">
         <div class="metric-label">Blocked (Pending Gates)</div>
@@ -929,17 +929,17 @@
       </div>
       <div class="metric-card pending">
         <div class="metric-label">Pending (Planned)</div>
-        <div class="metric-val" id="val-pending" style="color: var(--text-dim);">1</div>
-        <div class="metric-sub">Owner v1.0.0 release sign-off</div>
+        <div class="metric-val" id="val-pending" style="color: var(--text-dim);">0</div>
+        <div class="metric-sub">No pending sprint items</div>
       </div>
     </div>
 
     <!-- Solid Segmented Progress Bar -->
     <div class="progress-bar-wrap">
       <div class="progress-track">
-        <div class="progress-seg done" id="bar-seg-done" style="width: 75.0%;"></div>
-        <div class="progress-seg partial" id="bar-seg-partial" style="width: 1.25%;"></div>
-        <div class="progress-seg blocked" id="bar-seg-blocked" style="width: 20.0%;"></div>
+        <div class="progress-seg done" id="bar-seg-done" style="width: 100.0%;"></div>
+        <div class="progress-seg partial" id="bar-seg-partial" style="width: 0%;"></div>
+        <div class="progress-seg blocked" id="bar-seg-blocked" style="width: 0%;"></div>
       </div>
     </div>
   </div>
@@ -1043,11 +1043,11 @@
     "tagline": "Biometric Fingerprint Authentication for Linux Display Managers",
     "target_v1": "Arch Linux \u00b7 systemd \u00b7 SDDM 0.21.0 \u00b7 fprintd / libfprint \u00b7 Hyprland",
     "reference_hardware": "Synaptics 06cb:00bd (match-on-sensor USB)",
-    "last_updated": "2026-11-25",
-    "current_gate": "v1.0.0 Released (Sprint 7 Accepted & Closed)",
+    "last_updated": "2026-12-04",
+    "current_gate": "Sprint 7 Accepted & Closed (v1.0.0)",
     "current_gate_status": "done",
-    "latest_achievement": "v1.0.0 accepted and closed (2026-11-25): sddm-fplogin 0.21.0-6 (Qt6 10/10 + Qt5 9/9, untouched legacy theme support, optional overlay & configurable retry key), fplogin-git (MIT, persistent config, real-host stock & no-SDDM installs PASS), Synaptics 06cb:00bd + hyprlock handoff verified, and 5-commit local upstream SDDM PR ready.",
-    "next_step": "v1.0.0 complete. Optional future steps: submit local upstream SDDM PR when ready and sign external releases with GPG.",
+    "latest_achievement": "v1.0.3 improves CLI help, configuration and integrity summaries, update checks, and the login impact report. SDDM and authentication behavior are unchanged.",
+    "next_step": "Owner smoke test of the v1.0.3 CLI after updating. Sprint acceptance remains unchanged.",
     "summary": {
       "done": 152,
       "partial": 0,
