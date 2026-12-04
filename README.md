@@ -49,7 +49,7 @@ sudo fplogin install
 ## Everyday commands
 
 ```bash
-fplogin analyze                                                    # audit keyrings, wallets, crypttab & fprintd (read-only)
+fplogin analyze --summary                                          # show login impacts, actions & limits (read-only)
 fplogin config show                                                # inspect persistent SDDM fingerprint settings
 sudo fplogin config set --overlay true --retry-key F8 --timeout 30 # toggle status pill, retry key, timeout (5..120 s) or theme
 sudo fplogin status                                                # verify manifest & installed file checksums
@@ -57,6 +57,8 @@ fplogin update --check                                             # compare rec
 sudo fplogin update                                                # download, verify SHA-256, and apply updates
 sudo fplogin uninstall                                             # restore recorded pre-fplogin state (or `recover` if interrupted)
 ```
+
+Run `fplogin analyze` for the full evidence or `fplogin analyze --json` for machine-readable output. `fplogin status` checks files recorded in the installation manifest; legitimate edits through `config set` are still reported as changes since installation.
 
 `fplogin update --check` compares recorded checksums with the selected release, not with files on disk. An unavailable checksum does not mean an update is available. Add `--verbose` for artifact names and SHA-256 values.
 
