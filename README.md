@@ -50,19 +50,24 @@ sudo fplogin install
 
 Run `fplogin --help` to find commands by task, or `fplogin <command> --help` for options and privilege requirements.
 
-```bash
-fplogin analyze --summary                                          # show login impacts, actions & limits (read-only)
-fplogin config show                                                # inspect persistent SDDM fingerprint settings
-sudo fplogin config set --overlay true --retry-key F8 --timeout 30 # toggle status pill, retry key, timeout (5..120 s) or theme
-sudo fplogin status                                                # verify manifest & installed file checksums
-fplogin update --check                                             # compare recorded checksums with the latest release
-sudo fplogin update                                                # download, verify SHA-256, and apply updates
-sudo fplogin uninstall                                             # restore recorded pre-fplogin state (or `recover` if interrupted)
-```
+| Command | What it does |
+|---|---|
+| `fplogin analyze` | Show what changes when you log in with a fingerprint (read-only) |
+| `sudo fplogin status` | Check the installed files against the installation manifest |
+| `fplogin config show` | Show the persistent SDDM fingerprint settings |
+| `sudo fplogin config set --overlay true --retry-key F8` | Change the status pill, retry key, timeout (5..120 s), or theme |
+| `fplogin update --check` | Compare the installed version with the latest release |
+| `sudo fplogin update` | Download, verify SHA-256, and apply updates |
+| `sudo fplogin uninstall` | Restore the recorded pre-fplogin state |
+| `sudo fplogin recover` | Reconcile an interrupted install or uninstall |
 
-Run `fplogin analyze` for the full evidence or `fplogin analyze --json` for machine-readable output. `fplogin status` checks files recorded in the installation manifest; legitimate edits through `config set` are still reported as changes since installation.
+`✓` means nothing to do, `!` is worth checking, and `✗` needs fixing. Piped output and the Linux console use `[ok]`, `[check]`, `[differs]`, and `[problem]` instead.
 
-`fplogin update --check` compares recorded checksums with the selected release, not with files on disk. An unavailable checksum does not mean an update is available. Add `--verbose` for artifact names and SHA-256 values.
+- **More detail:** add `--verbose` to `analyze`, `status`, `components`, `update --check`, or `install --dry-run`. Use `fplogin analyze --json` for machine-readable output.
+- **No colors:** set `NO_COLOR=1`. With sudo, use `sudo env NO_COLOR=1 fplogin status`.
+- **Settings and `status`:** changes made with `config set` are reported as your settings, not as damage. Any other edit to a recorded file, or a missing one, is reported as a mismatch.
+- **Reinstalling resets settings:** `sudo fplogin install` writes the default settings again and warns you before you approve the plan.
+- **Update checks:** without sudo, `update --check` compares versions only. With sudo it also compares recorded checksums, not the files on disk.
 
 ---
 
