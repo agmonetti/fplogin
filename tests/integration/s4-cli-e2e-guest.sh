@@ -131,8 +131,8 @@ echo "=================================================================="
 echo "CASE 1: Unprivileged CLI safeguards, components, and --dry-run"
 echo "=================================================================="
 snapshot_state > /run/snap-c1-before
-run_fplab /usr/bin/fplogin components | grep -Fq "provider org.fplogin.platform.arch:"
-run_fplab /usr/bin/fplogin components | grep -Fq "adapter org.fplogin.adapter.sddm:"
+run_fplab /usr/bin/fplogin components --verbose | grep -Fq "provider org.fplogin.platform.arch:"
+run_fplab /usr/bin/fplogin components --verbose | grep -Fq "adapter org.fplogin.adapter.sddm:"
 ! run_fplab /usr/bin/fplogin install --artifacts-dir /opt/artifacts
 ! run_fplab /usr/bin/fplogin uninstall --yes
 ! run_fplab /usr/bin/fplogin recover

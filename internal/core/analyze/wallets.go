@@ -51,7 +51,7 @@ func ProbeWallets(userHome string) (*WalletFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "wallet_read_error",
 				Path:     kwalletPath,
-				Message:  fmt.Sprintf("Could not stat KWallet configuration %q: %v", kwalletPath, err),
+				Message:  fmt.Sprintf("Could not stat KWallet configuration %q: %v", kwalletPath, cause(err)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -67,7 +67,7 @@ func ProbeWallets(userHome string) (*WalletFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "wallet_read_error",
 				Path:     kwalletPath,
-				Message:  fmt.Sprintf("Could not read KWallet configuration %q: %v", kwalletPath, openErr),
+				Message:  fmt.Sprintf("Could not read KWallet configuration %q: %v", kwalletPath, cause(openErr)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		} else {
@@ -98,7 +98,7 @@ func ProbeWallets(userHome string) (*WalletFacts, error) {
 				facts.Issues = append(facts.Issues, ProbeIssue{
 					Code:     "wallet_read_error",
 					Path:     kwalletPath,
-					Message:  fmt.Sprintf("Error scanning KWallet configuration %q: %v", kwalletPath, scanErr),
+					Message:  fmt.Sprintf("Error scanning KWallet configuration %q: %v", kwalletPath, cause(scanErr)),
 					Evidence: []protocol.Evidence{ev},
 				})
 			} else {
@@ -119,7 +119,7 @@ func ProbeWallets(userHome string) (*WalletFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "wallet_read_error",
 				Path:     kwalletDataDir,
-				Message:  fmt.Sprintf("Could not inspect KWallet data directory %q: %v", kwalletDataDir, readErr),
+				Message:  fmt.Sprintf("Could not inspect KWallet data directory %q: %v", kwalletDataDir, cause(readErr)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -156,7 +156,7 @@ func ProbeWallets(userHome string) (*WalletFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "wallet_read_error",
 				Path:     keyringDir,
-				Message:  fmt.Sprintf("Could not stat keyring directory %q: %v", keyringDir, krErr),
+				Message:  fmt.Sprintf("Could not stat keyring directory %q: %v", keyringDir, cause(krErr)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -170,7 +170,7 @@ func ProbeWallets(userHome string) (*WalletFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "wallet_read_error",
 				Path:     keyringDir,
-				Message:  fmt.Sprintf("Could not read keyring directory %q: %v", keyringDir, readErr),
+				Message:  fmt.Sprintf("Could not read keyring directory %q: %v", keyringDir, cause(readErr)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		} else {

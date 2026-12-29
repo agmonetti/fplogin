@@ -16,10 +16,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
-	"text/tabwriter"
 	"time"
+
+	"fplogin/internal/termui"
 )
 
 const (
@@ -73,6 +75,7 @@ type updateDeps struct {
 	stdin          io.Reader
 	stdout         io.Writer
 	stderr         io.Writer
+	style          termui.Style // for stdout; the zero value is plain text
 }
 
 func defaultUpdateDeps() updateDeps {
@@ -110,6 +113,7 @@ func defaultUpdateDeps() updateDeps {
 		stdin:          os.Stdin,
 		stdout:         os.Stdout,
 		stderr:         os.Stderr,
+		style:          outStyle,
 	}
 }
 
@@ -138,10 +142,18 @@ func installLinuxTarball(tarPath string) error {
 
 func runUpdate(args []string) {
 	if err := executeUpdate(args, defaultUpdateDeps()); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: update: %v\n", err)
-		os.Exit(1)
+		var need needsRootError
+		if errors.As(err, &need) {
+			fail(1, err.Error(), "To check without installing: fplogin update --check")
+		}
+		fail(1, fmt.Sprintf("update: %v", err))
 	}
 }
+
+// needsRootError marks the one update failure that has a read-only alternative.
+type needsRootError struct{}
+
+func (needsRootError) Error() string { return "applying updates requires root privileges" }
 
 func executeUpdate(args []string, deps updateDeps) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
@@ -158,8 +170,8 @@ func executeUpdate(args []string, deps updateDeps) error {
   fplogin update --check [--verbose] [flags]
   sudo fplogin update [flags]
 
-Compares SHA-256 checksums from a GitHub Release against locally recorded checksums.
-Checking does not install anything; reading the recorded checksums may require root.
+Compares a GitHub Release with the installed version and its recorded SHA-256 checksums.
+Checking does not install anything. Without root it compares versions only.
 Applying an update requires root and verifies the downloads before installing.
 
 Example: fplogin update --check --verbose
@@ -179,7 +191,7 @@ Example: fplogin update --check --verbose
 		return errors.New("--verbose requires --check")
 	}
 	if !*checkOnly && deps.getEuid() != 0 {
-		return errors.New("requires root privileges to apply updates.\nTo check without installing: fplogin update --check")
+		return needsRootError{}
 	}
 	if !repoPattern.MatchString(*repo) {
 		return fmt.Errorf("invalid --repo %q (expected owner/repo)", *repo)
@@ -232,38 +244,32 @@ Example: fplogin update --check --verbose
 	if len(candidates) == 0 {
 		return fmt.Errorf("release %s contains no matching packages in SHA256SUMS", rel.TagName)
 	}
+	heading := "Latest release: "
+	if *tag != "" {
+		heading = "Release: "
+	}
+	fmt.Fprintf(deps.stdout, "%s\n\n%s", deps.style.Title(heading+rel.TagName), updateTable(deps.style, candidates))
 	if *checkOnly {
-		printUpdateCheck(deps.stdout, rel.TagName, candidates, *verbose)
-		if stateUnreadable {
-			fmt.Fprintf(deps.stderr, "Cannot read recorded checksums at %q: permission denied.\n", *statePath)
-			if *statePath == defaultUpdateStatePath && deps.getEuid() != 0 {
-				fmt.Fprintln(deps.stderr, "To compare without installing, rerun the same --check command with sudo.")
-			}
+		if *verbose {
+			printArtifacts(deps.stdout, candidates)
 		}
+		printCheckFootnote(deps, candidates, stateUnreadable, *statePath)
 		return nil
 	}
 
 	var toUpdate []updateCandidate
-	fmt.Fprintf(deps.stdout, "Release: %s\n", rel.TagName)
 	for _, c := range candidates {
-		localDesc := "untracked"
-		if c.LocalSHA != "" {
-			localDesc = shortSHA(c.LocalSHA)
-		} else if c.Installed != "" {
-			localDesc = c.Installed + " (no recorded SHA)"
-		}
-		status := "up-to-date"
 		if c.Changed {
-			status = "update available"
 			toUpdate = append(toUpdate, c)
 		}
-		fmt.Fprintf(deps.stdout, "  %-14s %-16s local=%s remote=%s (%s)\n",
-			c.PkgName, status, localDesc, shortSHA(c.RemoteSHA), c.AssetName)
 	}
-
+	fmt.Fprintln(deps.stdout)
 	if len(toUpdate) == 0 {
 		fmt.Fprintf(deps.stdout, "Already up to date (%s).\n", rel.TagName)
 		return nil
+	}
+	if slices.ContainsFunc(toUpdate, updateCandidate.missingSHA) {
+		fmt.Fprint(deps.stdout, deps.style.Para("", "Packages without a recorded checksum are downloaded and installed again."))
 	}
 
 	tmpDir, err := os.MkdirTemp("", "fplogin-update-*")
@@ -335,32 +341,84 @@ Example: fplogin update --check --verbose
 	return nil
 }
 
-func printUpdateCheck(w io.Writer, tag string, candidates []updateCandidate, verbose bool) {
-	fmt.Fprintf(w, "Release: %s\n\n", tag)
-	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "Package\tInstalled version\tRecorded SHA-256")
-	for _, c := range candidates {
-		installed := strings.TrimPrefix(c.Installed, c.PkgName+" ")
-		if installed == "" {
-			installed = "Unknown"
+// updateTable renders one row per package for both 'update' and 'update --check'.
+func updateTable(style termui.Style, candidates []updateCandidate) string {
+	width := 0
+	versions := make([]string, len(candidates))
+	for i, c := range candidates {
+		if versions[i] = c.installedVersion(); versions[i] == "" {
+			versions[i] = "unknown version"
 		}
-		result := "Matches release"
-		if !sha256Pattern.MatchString(c.LocalSHA) {
-			result = "Unavailable"
-		} else if c.Changed {
-			result = "Differs from release"
-		}
-		fmt.Fprintf(table, "%s\t%s\t%s\n", c.PkgName, installed, result)
+		width = max(width, len(versions[i]))
 	}
-	_ = table.Flush()
-	if verbose {
-		for _, c := range candidates {
-			local := c.LocalSHA
-			if !sha256Pattern.MatchString(local) {
-				local = "Unavailable"
-			}
-			fmt.Fprintf(w, "\n%s\n  Artifact: %s\n  Recorded: %s\n  Release:  %s\n", c.PkgName, c.AssetName, local, c.RemoteSHA)
+	rows := make([]termui.Row, len(candidates))
+	for i, c := range candidates {
+		level, status := c.status()
+		rows[i] = termui.Row{Level: level, Label: c.PkgName, Text: fmt.Sprintf("%-*s   %s", width, versions[i], status)}
+	}
+	return style.Rows(rows)
+}
+
+func (c updateCandidate) missingSHA() bool { return !sha256Pattern.MatchString(c.LocalSHA) }
+
+func (c updateCandidate) installedVersion() string {
+	return strings.TrimPrefix(c.Installed, c.PkgName+" ")
+}
+
+// releaseVersion reads the version from a pacman archive name, or returns "" for
+// other artifacts.
+func (c updateCandidate) releaseVersion() string {
+	name, isPackage := strings.CutSuffix(strings.TrimPrefix(c.AssetName, c.PkgName+"-"), ".pkg.tar.zst")
+	arch := strings.LastIndex(name, "-")
+	if !isPackage || arch < 0 {
+		return ""
+	}
+	return name[:arch]
+}
+
+// status describes a package. Versions are only compared for equality, and a
+// matching version without a recorded checksum is never called up to date.
+func (c updateCandidate) status() (termui.Level, string) {
+	release := c.releaseVersion()
+	sameVersion := release != "" && release == c.installedVersion()
+	switch {
+	case !c.missingSHA() && !c.Changed:
+		return termui.OK, "Up to date"
+	case !c.missingSHA() && sameVersion:
+		return termui.Check, "Same version, but the release checksum differs"
+	case sameVersion:
+		return termui.OK, "Same version as release"
+	case release != "":
+		return termui.Check, "Release has " + release
+	case !c.missingSHA():
+		return termui.Check, "Differs from release"
+	default:
+		return termui.Check, "No recorded checksum to compare"
+	}
+}
+
+func printArtifacts(w io.Writer, candidates []updateCandidate) {
+	for _, c := range candidates {
+		local := c.LocalSHA
+		if !!c.missingSHA() {
+			local = "Unavailable"
 		}
+		fmt.Fprintf(w, "\n%s\n  Artifact: %s\n  Recorded: %s\n  Release:  %s\n", c.PkgName, c.AssetName, local, c.RemoteSHA)
+	}
+}
+
+// printCheckFootnote says when the table relies on versions alone and why.
+func printCheckFootnote(deps updateDeps, candidates []updateCandidate, stateUnreadable bool, statePath string) {
+	if stateUnreadable {
+		note := fmt.Sprintf("Checksums were not compared: permission denied reading %s.", statePath)
+		if statePath == defaultUpdateStatePath && deps.getEuid() != 0 {
+			note = "Compared by version only. To compare checksums: sudo fplogin update --check"
+		}
+		fmt.Fprint(deps.stdout, "\n"+deps.style.Para("", note))
+		return
+	}
+	if slices.ContainsFunc(candidates, updateCandidate.missingSHA) {
+		fmt.Fprint(deps.stdout, "\n"+deps.style.Para("", "Some packages have no recorded checksum, so 'sudo fplogin update' would download and install them again."))
 	}
 }
 

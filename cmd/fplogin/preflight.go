@@ -19,15 +19,43 @@ import (
 	"fplogin/internal/protocol"
 	adapterv1 "fplogin/internal/protocol/adapter/v1"
 	platformv1 "fplogin/internal/protocol/platform/v1"
+	"fplogin/internal/termui"
 )
 
-const preflightCapability = "install.preview"
+const (
+	preflightCapability = "install.preview"
+	patchedPackage      = "sddm-fplogin"
+)
+
+// alreadyInstalledError explains why no target can be previewed. It keeps the
+// original error, and with it the exit code.
+type alreadyInstalledError struct {
+	error
+	version string
+}
+
+func (e alreadyInstalledError) Unwrap() error { return e.error }
+
+// explainNoTarget adds the installed version when that is the reason.
+func explainNoTarget(err error, facts adapterv1.PreflightFacts) error {
+	if !errors.Is(err, selection.ErrNoCompatibleTarget) {
+		return err
+	}
+	for _, p := range facts.Packages {
+		var installed string
+		if p.PackageReference == patchedPackage && p.Installed == "yes" && json.Unmarshal(p.Version, &installed) == nil {
+			return alreadyInstalledError{err, installed}
+		}
+	}
+	return err
+}
 
 func runInstall(args []string) {
 	if len(args) > 0 && args[0] == "--dry-run" {
 		fs := flag.NewFlagSet("install --dry-run", flag.ExitOnError)
 		target := fs.String("target", "", "explicit adapter/target pair from preflight output")
-		setFlagUsage(fs, `Usage: fplogin install --dry-run [--target ADAPTER_ID/INSTANCE_ID]
+		verbose := fs.Bool("verbose", false, "show the full package, service and target inventory")
+		setFlagUsage(fs, `Usage: fplogin install --dry-run [--target ADAPTER_ID/INSTANCE_ID] [--verbose]
 
 Preview the proposed display-manager changes. Read-only; run without sudo.
 `)
@@ -36,8 +64,15 @@ Preview the proposed display-manager changes. Read-only; run without sudo.
 			fs.Usage()
 			os.Exit(2)
 		}
-		if err := previewInstall(*target); err != nil {
-			fmt.Fprintf(os.Stderr, "Preflight stopped: %v\nNo changes were made.\n", err)
+		if err := previewInstall(*target, *verbose); err != nil {
+			fmt.Fprintf(os.Stderr, "%s %v\n", errStyle.Highlight(termui.Problem, "Preflight stopped:"), err)
+			var installed alreadyInstalledError
+			if errors.As(err, &installed) {
+				fmt.Fprintf(os.Stderr, "  %s\n  %s\n",
+					termui.Hint(fmt.Sprintf("%s %s is already installed, so there is nothing new to preview", patchedPackage, installed.version)),
+					termui.Hint("Check it with: sudo fplogin status"))
+			}
+			fmt.Fprintln(os.Stderr, "No changes were made.")
 			if errors.Is(err, selection.ErrNoCompatibleTarget) {
 				os.Exit(selection.NoSelectableTargetExitCode)
 			}
@@ -101,7 +136,7 @@ func provides(caps []protocol.Capability, required ...string) bool {
 	return true
 }
 
-func previewInstall(requested string) error {
+func previewInstall(requested string, verbose bool) error {
 	if os.Getuid() == 0 || os.Geteuid() == 0 {
 		return fmt.Errorf("run as an ordinary user")
 	}
@@ -164,16 +199,18 @@ func previewInstall(requested string) error {
 		return err
 	}
 	facts := adapterv1.PreflightFacts{Services: services.Services, Packages: packages.Packages}
-	candidates, err := printInventory(facts)
+	candidates, err := printInventory(facts, verbose)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Provider: %s (%s/%s)\n", p.Descriptor.PlatformID, string(host.Platform["distribution"]), host.Architecture)
+	if verbose {
+		fmt.Printf("Provider: %s (%s/%s)\n", p.Descriptor.PlatformID, string(host.Platform["distribution"]), host.Architecture)
+	}
 	h.Platform["inventory"], err = json.Marshal(facts)
 	if err != nil {
 		return err
 	}
-	return selectAndPreview(ctx, ac, h, p, usable, facts, candidates, requested)
+	return explainNoTarget(selectAndPreview(ctx, ac, h, p, usable, facts, candidates, requested, verbose), facts)
 }
 
 func chooseProvider(ctx context.Context, pc platformclient.Client, h protocol.HostContext, providers []platformclient.Discovered) (platformclient.Discovered, platformv1.PlatformHostReport, error) {
@@ -207,7 +244,7 @@ func chooseProvider(ctx context.Context, pc platformclient.Client, h protocol.Ho
 	return chosen, host, nil
 }
 
-func printInventory(facts adapterv1.PreflightFacts) ([]adapterv1.DisplayManagerCandidate, error) {
+func printInventory(facts adapterv1.PreflightFacts, verbose bool) ([]adapterv1.DisplayManagerCandidate, error) {
 	if facts.Packages == nil || facts.Services == nil {
 		return nil, fmt.Errorf("unknown package or service inventory")
 	}
@@ -217,7 +254,9 @@ func printInventory(facts adapterv1.PreflightFacts) ([]adapterv1.DisplayManagerC
 			return nil, fmt.Errorf("invalid package observation %q: %s", p.PackageReference, p.Installed)
 		}
 		packages[p.PackageReference] = p.Installed
-		fmt.Printf("Package %q: installed=%s version=%s\n", p.PackageReference, p.Installed, p.Version)
+		if verbose {
+			fmt.Printf("Package %q: installed=%s version=%s\n", p.PackageReference, p.Installed, p.Version)
+		}
 	}
 	candidates := []adapterv1.DisplayManagerCandidate{}
 	seen := map[string]bool{}
@@ -234,13 +273,15 @@ func printInventory(facts adapterv1.PreflightFacts) ([]adapterv1.DisplayManagerC
 			}
 			installed, pkg = "yes", ref
 		}
-		fmt.Printf("Service %q: installed=%s enabled=%s active=%s\n", s.ServiceReference, installed, s.Enabled, s.Active)
+		if verbose {
+			fmt.Printf("Service %q: installed=%s enabled=%s active=%s\n", s.ServiceReference, installed, s.Enabled, s.Active)
+		}
 		candidates = append(candidates, adapterv1.DisplayManagerCandidate{CandidateID: s.ServiceReference, DisplayName: s.ServiceReference, ServiceName: s.ServiceReference, PackageName: pkg})
 	}
 	return candidates, nil
 }
 
-func selectAndPreview(ctx context.Context, ac adapterclient.Client, h protocol.HostContext, p platformclient.Discovered, adapters []adapterclient.Discovered, facts adapterv1.PreflightFacts, candidates []adapterv1.DisplayManagerCandidate, requested string) error {
+func selectAndPreview(ctx context.Context, ac adapterclient.Client, h protocol.HostContext, p platformclient.Discovered, adapters []adapterclient.Discovered, facts adapterv1.PreflightFacts, candidates []adapterv1.DisplayManagerCandidate, requested string, verbose bool) error {
 	var detections []selection.AdapterDetection
 	byPair := map[string]adapterv1.DetectedTarget{}
 	byAdapter := map[string]adapterclient.Discovered{}
@@ -260,7 +301,9 @@ func selectAndPreview(ctx context.Context, ac adapterclient.Client, h protocol.H
 				return fmt.Errorf("duplicate target %q", pair)
 			}
 			byPair[pair] = t
-			fmt.Printf("Target %q: %q version=%q compatibility=%s confidence=%s\n", pair, t.DisplayName, t.UpstreamVersion, t.Compatibility, t.Confidence)
+			if verbose {
+				fmt.Printf("Target %q: %q version=%q compatibility=%s confidence=%s\n", pair, t.DisplayName, t.UpstreamVersion, t.Compatibility, t.Confidence)
+			}
 		}
 		detections = append(detections, selection.AdapterDetection{AdapterID: id, AdapterName: a.Descriptor.Name, Capabilities: a.Descriptor.Capabilities, Targets: r.Targets})
 	}
@@ -269,21 +312,31 @@ func selectAndPreview(ctx context.Context, ac adapterclient.Client, h protocol.H
 		return err
 	}
 	if requested == "" {
+		if !verbose {
+			fmt.Printf("%s\n\n", outStyle.Title("Install preview: choose a target"))
+		}
 		for _, choice := range choices.Targets {
 			fmt.Printf("Selectable preview: %s/%s (%s)\n", choice.AdapterID, choice.TargetInstanceID, choice.AdapterName)
+			if !verbose {
+				fmt.Printf("  %s\n", termui.Hint(fmt.Sprintf("fplogin install --dry-run --target %s/%s", choice.AdapterID, choice.TargetInstanceID)))
+			}
+		}
+		if !verbose {
+			fmt.Println("\nNo changes were made.")
+			return nil
 		}
 		fmt.Println("Select one explicitly with --target ADAPTER_ID/TARGET_ID to see its proposed changes. No changes were made.")
 		return nil
 	}
 	for _, choice := range choices.Targets {
 		if choice.AdapterID+"/"+choice.TargetInstanceID == requested {
-			return printPreview(ctx, ac, h, p, byAdapter[choice.AdapterID], byPair[requested], facts)
+			return printPreview(ctx, ac, h, p, byAdapter[choice.AdapterID], byPair[requested], facts, verbose)
 		}
 	}
 	return selection.NoCompatibleError{Reason: "no_compatible_adapter", RequestedTarget: requested, Message: fmt.Sprintf("no compatible preview target %q", requested)}
 }
 
-func printPreview(ctx context.Context, ac adapterclient.Client, h protocol.HostContext, p platformclient.Discovered, a adapterclient.Discovered, t adapterv1.DetectedTarget, facts adapterv1.PreflightFacts) error {
+func printPreview(ctx context.Context, ac adapterclient.Client, h protocol.HostContext, p platformclient.Discovered, a adapterclient.Discovered, t adapterv1.DetectedTarget, facts adapterv1.PreflightFacts, verbose bool) error {
 	state, err := adapterCall[adapterv1.DisplayManagerState](ctx, ac, a, h, "InspectState", adapterv1.InspectStatePayload{Target: t})
 	if err != nil {
 		return err
@@ -305,7 +358,9 @@ func printPreview(ctx context.Context, ac adapterclient.Client, h protocol.HostC
 			return fmt.Errorf("malformed prerequisite report")
 		}
 		statuses[f.PrerequisiteID] = f.Status
-		fmt.Printf("Prerequisite %q: %s (%v)\n", f.PrerequisiteID, f.Status, f.Remediation)
+		if verbose {
+			fmt.Printf("Prerequisite %q: %s (%v)\n", f.PrerequisiteID, f.Status, f.Remediation)
+		}
 	}
 	for _, d := range a.Descriptor.Prerequisites {
 		if d.Required && statuses[d.ID] == "" {
@@ -346,6 +401,10 @@ func printPreview(ctx context.Context, ac adapterclient.Client, h protocol.HostC
 		return err
 	}
 	digest := sha256.Sum256(encoded)
+	if !verbose {
+		printPreviewSummary(t, prereq.Findings, plan, digest)
+		return nil
+	}
 	fmt.Printf("Preview SHA-256: %x\n", digest)
 	for _, change := range plan.Changes {
 		fmt.Printf("  %s %q %q\n", change.Action, change.Resource, change.Detail)
@@ -359,4 +418,58 @@ func printPreview(ctx context.Context, ac adapterclient.Client, h protocol.HostC
 	}
 	fmt.Println("No changes were made.")
 	return nil
+}
+
+func printPreviewSummary(t adapterv1.DetectedTarget, prerequisites []adapterv1.PrerequisiteFinding, plan adapterv1.InstallPreview, digest [sha256.Size]byte) {
+	fmt.Printf("%s\n\n", outStyle.Title("Install preview for "+t.DisplayName))
+	var rows []termui.Row
+	for _, f := range prerequisites {
+		row := termui.Row{Label: f.PrerequisiteID, Text: f.Status}
+		switch f.Status {
+		case "satisfied":
+			row.Level = termui.OK
+		case "missing":
+			row.Level = termui.Problem
+		default:
+			row.Level = termui.Check
+		}
+		var message string
+		if f.Status != "satisfied" && json.Unmarshal(f.Remediation["message"], &message) == nil && message != "" {
+			row.Notes = []string{termui.Hint(message)}
+		}
+		rows = append(rows, row)
+	}
+	fmt.Print(outStyle.Rows(rows))
+
+	fmt.Printf("\n%s\n", outStyle.Title(fmt.Sprintf("Proposed changes (%d)", len(plan.Changes))))
+	for i, change := range plan.Changes {
+		fmt.Print(outStyle.Para(fmt.Sprintf("  %2d. ", i+1), describeChange(change)))
+	}
+	if len(plan.Replacement) > 0 {
+		fmt.Printf("\n%s", outStyle.Rows([]termui.Row{{Level: termui.Check, Label: "Conflicting DM", Text: strings.Join(plan.Replacement, ", ") + " would require separate approval"}}))
+	}
+
+	fmt.Printf("\nPreview SHA-256: %x\n", digest)
+	for _, limit := range plan.Limitations {
+		fmt.Print(outStyle.Dim(outStyle.Para("- ", limit)))
+	}
+	fmt.Print(outStyle.Para("", "Conditional preview only, not eligible for execution or approval. A verified plan will require its own approval."))
+	fmt.Println("No changes were made.")
+}
+
+func describeChange(change adapterv1.PreviewChange) string {
+	verb, _, _ := strings.Cut(change.Action, "_")
+	var text string
+	switch change.Action {
+	case "install_package", "create_directory", "create_file":
+		text = strings.ToUpper(verb[:1]) + verb[1:] + " " + strings.TrimPrefix(change.Action, verb+"_") + " " + change.Resource
+	case "stop_service", "disable_service", "enable_service", "start_service", "restart_service":
+		text = strings.ToUpper(verb[:1]) + verb[1:] + " " + change.Resource
+	default:
+		text = change.Action + " " + change.Resource
+	}
+	if detail := strings.Join(strings.Fields(change.Detail), " "); detail != "" {
+		text += ": " + detail
+	}
+	return text
 }

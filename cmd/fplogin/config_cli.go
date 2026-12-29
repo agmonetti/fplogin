@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"fplogin/internal/termui"
 )
 
 const (
@@ -51,9 +53,7 @@ func runConfig(args []string) {
 	case "help", "-h", "--help":
 		printConfigUsage()
 	default:
-		fmt.Fprintf(os.Stderr, "unknown config action %q\n\n", args[0])
-		printConfigUsage()
-		os.Exit(2)
+		fail(2, fmt.Sprintf("unknown config action %q", args[0]), "See the available actions with: fplogin config --help")
 	}
 }
 
@@ -87,17 +87,16 @@ Read persistent settings, or show defaults if the file is missing. No sudo neede
 
 	cfg, exists, err := loadPersistentConfig(*path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		fail(1, err.Error())
 	}
-	fmt.Println("SDDM fingerprint settings")
 	note := ""
 	if !exists {
 		note = " (not found; showing defaults)"
 	}
-	fmt.Printf("  Config file:                  %s%s\n\n", *path, note)
+	fmt.Printf("%s\n\n", outStyle.Title("SDDM fingerprint settings"))
 	printConfigSettings(os.Stdout, cfg, nil)
 	printThemeOverride(cfg.Theme)
+	fmt.Printf("\nFile: %s%s\nChange with: sudo fplogin config set (options: fplogin config set --help)\n", *path, note)
 }
 
 func runConfigSet(args []string) {
@@ -122,59 +121,51 @@ Example: sudo fplogin config set --overlay true --retry-key F8
 	}
 
 	if *path == defaultConfigDropIn && os.Geteuid() != 0 {
-		fmt.Fprintln(os.Stderr, "Error: modifying system configuration requires root privileges.\nTo inspect without changing settings: fplogin config show")
-		os.Exit(1)
+		fail(1, "modifying system configuration requires root privileges", "To inspect without changing settings: fplogin config show")
 	}
 
 	cfg, _, err := loadPersistentConfig(*path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		fail(1, err.Error())
 	}
 	before := cfg
 	if *autoLegacy != "" {
 		v, err := strconv.ParseBool(*autoLegacy)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: invalid --auto-legacy value %q (want true or false)\n", *autoLegacy)
-			os.Exit(2)
+			fail(2, fmt.Sprintf("invalid --auto-legacy value %q (want true or false)", *autoLegacy))
 		}
 		cfg.AutoLegacy = v
 	}
 	if *overlay != "" {
 		v, err := strconv.ParseBool(*overlay)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: invalid --overlay value %q (want true or false)\n", *overlay)
-			os.Exit(2)
+			fail(2, fmt.Sprintf("invalid --overlay value %q (want true or false)", *overlay))
 		}
 		cfg.Overlay = v
 	}
 	if *retryKey != "" {
 		if err := validateRetryKey(*retryKey); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(2)
+			fail(2, err.Error())
 		}
 		cfg.RetryKey = *retryKey
 	}
 	if *timeout != 0 {
 		if *timeout < 5 || *timeout > 120 {
-			fmt.Fprintf(os.Stderr, "Error: --timeout must be between 5 and 120 seconds (got %d)\n", *timeout)
-			os.Exit(2)
+			fail(2, fmt.Sprintf("--timeout must be between 5 and 120 seconds (got %d)", *timeout))
 		}
 		cfg.Timeout = *timeout
 	}
 	if *theme != "" {
 		if err := validateThemeName(*theme); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(2)
+			fail(2, err.Error())
 		}
 		cfg.Theme = *theme
 	}
 
 	if err := savePersistentConfig(*path, cfg); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		fail(1, err.Error())
 	}
-	fmt.Printf("Saved SDDM fingerprint settings to %s\n", *path)
+	fmt.Printf("%s\n\n", outStyle.Title("Saved SDDM fingerprint settings to "+*path))
 	printConfigSettings(os.Stdout, cfg, &before)
 	printThemeOverride(cfg.Theme)
 }
@@ -184,13 +175,13 @@ type configRow struct{ label, value string }
 func configRows(c persistentConfig) [5]configRow {
 	onOff := func(enabled bool) string {
 		if enabled {
-			return "Enabled"
+			return "On"
 		}
-		return "Disabled"
+		return "Off"
 	}
 	retryKey, theme := c.RetryKey, c.Theme
 	if strings.EqualFold(retryKey, "none") {
-		retryKey = "None (disabled)"
+		retryKey = "None"
 	}
 	if theme == "preserve" {
 		theme = "Keep existing theme"
@@ -205,7 +196,7 @@ func configRows(c persistentConfig) [5]configRow {
 }
 
 func printConfigSettings(w io.Writer, cfg persistentConfig, before *persistentConfig) {
-	rows := configRows(cfg)
+	rows, defaults := configRows(cfg), configRows(defaultPersistentConfig())
 	previous := rows
 	if before != nil {
 		previous = configRows(*before)
@@ -214,21 +205,25 @@ func printConfigSettings(w io.Writer, cfg persistentConfig, before *persistentCo
 			return
 		}
 	}
+	var shown []termui.Row
 	for i, row := range rows {
 		if before != nil {
 			if previous[i].value == row.value {
 				continue
 			}
 			row.value = previous[i].value + " → " + row.value
+		} else if row.value != defaults[i].value {
+			row.value += " (default: " + defaults[i].value + ")"
 		}
-		fmt.Fprintf(w, "  %-29s %s\n", row.label+":", row.value)
+		shown = append(shown, termui.Row{Label: row.label, Text: row.value})
 	}
+	fmt.Fprint(w, outStyle.Rows(shown))
 }
 
 func printThemeOverride(theme string) {
 	if theme != "preserve" {
 		if override := detectMainSDDMTheme(systemSDDMConf); override != "" && override != theme {
-			fmt.Printf("  Note: %s sets Current=%q, which overrides drop-ins in /etc/sddm.conf.d/.\n", systemSDDMConf, override)
+			fmt.Print("\n" + outStyle.Para("", fmt.Sprintf("Note: %s sets Current=%q, which overrides drop-ins in /etc/sddm.conf.d/.", systemSDDMConf, override)))
 		}
 	}
 }
@@ -349,6 +344,17 @@ func formatPersistentConfig(cfg persistentConfig) string {
 		fmt.Fprintf(&b, "Current=%s\n", cfg.Theme)
 	}
 	return b.String()
+}
+
+// isCustomizedConfig reports whether path holds exactly what 'config set' writes.
+// Any other edit, including comments or unknown keys, does not qualify.
+func isCustomizedConfig(path string) bool {
+	cfg, exists, err := loadPersistentConfig(path)
+	if err != nil || !exists {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && string(data) == formatPersistentConfig(cfg)
 }
 
 func savePersistentConfig(path string, cfg persistentConfig) error {

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"fplogin/internal/termui"
 )
 
 func sha256Hex(b []byte) string {
@@ -90,7 +92,7 @@ func TestUpdate_CheckApplyAndUpToDate(t *testing.T) {
 	}
 
 	// 1. A missing baseline is not a reported update.
-	if got := check(t); strings.Count(got, "Unavailable") != 2 || strings.Contains(got, "Differs from release") || !strings.Contains(got, "1.0.0-1") {
+	if got := check(t); !strings.Contains(got, "1.0.0-1    Release has 1.1.0-1") || !strings.Contains(got, "0.21.0-6   Release has 0.21.0-7") || strings.Contains(got, "Up to date") || !strings.Contains(got, "no recorded checksum") {
 		t.Fatalf("unexpected output without recorded SHAs: %q", got)
 	}
 	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
@@ -120,7 +122,7 @@ func TestUpdate_CheckApplyAndUpToDate(t *testing.T) {
 	if !strings.Contains(out.String(), "Already up to date (v1.1.0)") || len(installedPaths) != 0 {
 		t.Fatalf("expected up-to-date, got output=%q installed=%v", out.String(), installedPaths)
 	}
-	if got := check(t); strings.Count(got, "Matches release") != 2 || strings.Contains(got, shortSHA(fploginSHA)) || strings.Contains(got, ".pkg.tar.zst") {
+	if got := check(t); strings.Count(got, "Up to date") != 2 || strings.Contains(got, shortSHA(fploginSHA)) || strings.Contains(got, ".pkg.tar.zst") {
 		t.Fatalf("unexpected compact check with matching SHAs: %q", got)
 	}
 
@@ -129,7 +131,7 @@ func TestUpdate_CheckApplyAndUpToDate(t *testing.T) {
 	if err := saveReleaseState(statePath, state); err != nil {
 		t.Fatal(err)
 	}
-	if got := check(t, "--verbose"); !strings.Contains(got, "Differs from release") || !strings.Contains(got, oldSHA) || !strings.Contains(got, sddmSHA) || !strings.Contains(got, "sddm-fplogin-0.21.0-7-x86_64.pkg.tar.zst") {
+	if got := check(t, "--verbose"); !strings.Contains(got, "Release has 0.21.0-7") || !strings.Contains(got, oldSHA) || !strings.Contains(got, sddmSHA) || !strings.Contains(got, "sddm-fplogin-0.21.0-7-x86_64.pkg.tar.zst") {
 		t.Fatalf("unexpected verbose check with changed SHA: %q", got)
 	}
 
@@ -140,11 +142,12 @@ func TestUpdate_CheckApplyAndUpToDate(t *testing.T) {
 		if err := os.Chmod(statePath, 0); err != nil {
 			t.Fatal(err)
 		}
-		if got := check(t); strings.Count(got, "Unavailable") != 2 || strings.Contains(got, "Differs from release") {
+		got := check(t)
+		if strings.Count(got, "Release has ") != 2 || strings.Contains(got, "Up to date") {
 			t.Fatalf("unexpected output for unreadable state: %q", got)
 		}
-		if got := errBuf.String(); !strings.Contains(got, "permission denied") || strings.Contains(got, "sudo") {
-			t.Fatalf("expected a warning without a sudo command for custom state: %q", got)
+		if !strings.Contains(got, "Checksums were not compared: permission denied") || strings.Contains(got, "sudo") {
+			t.Fatalf("expected a note without a sudo command for custom state: %q", got)
 		}
 	})
 }
@@ -306,5 +309,30 @@ func TestUpdate_WebRedirectFlowWithoutAPI(t *testing.T) {
 	}
 	if len(installed) != 1 || !strings.Contains(out.String(), "Updated successfully to v1.0.2") {
 		t.Fatalf("unexpected web update result installed=%v out=%q", installed, out.String())
+	}
+}
+
+func TestUpdateCandidateStatus(t *testing.T) {
+	recorded, other := sha256Hex([]byte("recorded")), sha256Hex([]byte("other"))
+	const asset = "fplogin-git-1.0.3.r292.4af21a4-1-x86_64.pkg.tar.zst"
+	for _, tc := range []struct {
+		name      string
+		candidate updateCandidate
+		level     termui.Level
+		want      string
+	}{
+		{"matching checksum", updateCandidate{AssetName: asset, Installed: "fplogin-git 1.0.3.r292.4af21a4-1", LocalSHA: recorded}, termui.OK, "Up to date"},
+		{"rebuilt release", updateCandidate{AssetName: asset, Installed: "fplogin-git 1.0.3.r292.4af21a4-1", LocalSHA: other, Changed: true}, termui.Check, "Same version, but the release checksum differs"},
+		{"same version, no checksum", updateCandidate{AssetName: asset, Installed: "fplogin-git 1.0.3.r292.4af21a4-1", Changed: true}, termui.OK, "Same version as release"},
+		{"other version, no checksum", updateCandidate{AssetName: asset, Installed: "fplogin-git 1.0.2-1", Changed: true}, termui.Check, "Release has 1.0.3.r292.4af21a4-1"},
+		{"tarball differs", updateCandidate{AssetName: "fplogin-linux-x86_64.tar.gz", LocalSHA: other, Changed: true}, termui.Check, "Differs from release"},
+		{"tarball without checksum", updateCandidate{AssetName: "fplogin-linux-x86_64.tar.gz", Changed: true}, termui.Check, "No recorded checksum to compare"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.candidate.PkgName = "fplogin-git"
+			if level, got := tc.candidate.status(); level != tc.level || got != tc.want {
+				t.Fatalf("status = %v %q, want %v %q", level, got, tc.level, tc.want)
+			}
+		})
 	}
 }

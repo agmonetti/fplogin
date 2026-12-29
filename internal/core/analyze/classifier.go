@@ -170,9 +170,9 @@ func (c *Classifier) ClassifyWithContext(
 			evidence = append(evidence, psig.pkgEvidence["kwallet-pam"])
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "kwallet5_pam_optional_absent",
-				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet Secret Storage"},
+				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet"},
 				Evidence:                evidence,
-				FingerprintLoginImpact:  "No change: optional PAM KWallet hook ('-auth'/'-session') is skipped because kwallet-pam is not installed",
+				FingerprintLoginImpact:  "No change: kwallet-pam is not installed, so PAM skips its optional hook",
 				PasswordLoginComparison: "PAM skips the missing module identically on both password and fingerprint login",
 				Impact: analyzerv1.Impact{
 					Severity:    "none",
@@ -188,9 +188,9 @@ func (c *Classifier) ClassifyWithContext(
 			evidence = append(evidence, kwEvidence...)
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "kwallet5_pam_disabled",
-				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet Secret Storage"},
+				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet"},
 				Evidence:                evidence,
-				FingerprintLoginImpact:  "No change: KWallet PAM hook is configured, but KWallet is explicitly disabled in user configuration",
+				FingerprintLoginImpact:  "No change: KWallet is disabled in the user configuration",
 				PasswordLoginComparison: "KWallet does not unlock on password login while disabled in kwalletrc",
 				Impact: analyzerv1.Impact{
 					Severity:    "none",
@@ -210,9 +210,9 @@ func (c *Classifier) ClassifyWithContext(
 			}
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "kwallet5_pam_autounlock",
-				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet Secret Storage"},
+				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet"},
 				Evidence:                evidence,
-				FingerprintLoginImpact:  "KWallet remains locked after fingerprint login; applications requesting secrets will prompt for the wallet password",
+				FingerprintLoginImpact:  "Stays locked after fingerprint login; apps that need secrets will ask for the wallet password",
 				PasswordLoginComparison: "KWallet is unlocked automatically using the login password during PAM authentication",
 				Impact: analyzerv1.Impact{
 					Severity:    "degraded",
@@ -221,7 +221,7 @@ func (c *Classifier) ClassifyWithContext(
 				Confidence: confidence,
 				SuggestedAction: &analyzerv1.SuggestedAction{
 					ActionID:    "suggest_kwallet_prompt",
-					Description: "Unlock KWallet when prompted on first secret request, or use password login when automatic unlock is required",
+					Description: "Unlock it when an app asks, or log in with your password",
 					NextStep:    "No configuration change required unless unattended secret unlock is expected",
 				},
 			})
@@ -233,9 +233,9 @@ func (c *Classifier) ClassifyWithContext(
 		}
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "kwallet_session_startup",
-			Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet Secret Storage"},
+			Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  "No change: KWallet is launched by session startup without an observed PAM auto-unlock hook",
+			FingerprintLoginImpact:  "No change: session startup launches KWallet and no PAM unlock hook was observed",
 			PasswordLoginComparison: "Behaves identically to password login",
 			Impact: analyzerv1.Impact{
 				Severity:    "none",
@@ -259,9 +259,9 @@ func (c *Classifier) ClassifyWithContext(
 			// Package or D-Bus registration alone must NEVER be classified as confirmed degradation.
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "kwallet_installed_no_pam",
-				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet Secret Storage"},
+				Component:               analyzerv1.Component{ID: "kwallet5", Label: "KWallet"},
 				Evidence:                pkgEv,
-				FingerprintLoginImpact:  "KWallet package or Secret Service registration is present, but no PAM auto-unlock hook was observed in the inspected login stack",
+				FingerprintLoginImpact:  "Installed, but no PAM unlock hook was observed for this login",
 				PasswordLoginComparison: "Without a PAM auto-unlock hook, password login and fingerprint login behave similarly unless unlocked elsewhere",
 				Impact: analyzerv1.Impact{
 					Severity:    "informational",
@@ -270,7 +270,7 @@ func (c *Classifier) ClassifyWithContext(
 				Confidence: "likely",
 				SuggestedAction: &analyzerv1.SuggestedAction{
 					ActionID:    "verify_kwallet_usage",
-					Description: "Verify whether your desktop session expects automatic KWallet unlock on login",
+					Description: "Check whether your desktop expects KWallet to unlock at login",
 				},
 			})
 		}
@@ -291,9 +291,9 @@ func (c *Classifier) ClassifyWithContext(
 			evidence = append(evidence, psig.pkgEvidence["gnome-keyring"])
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "gnome_keyring_pam_optional_absent",
-				Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring Secret Service"},
+				Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring"},
 				Evidence:                evidence,
-				FingerprintLoginImpact:  "No change: optional PAM GNOME Keyring hook ('-auth'/'-session') is skipped because gnome-keyring is not installed",
+				FingerprintLoginImpact:  "No change: gnome-keyring is not installed, so PAM skips its optional hook",
 				PasswordLoginComparison: "PAM skips the missing module identically on both password and fingerprint login",
 				Impact: analyzerv1.Impact{
 					Severity:    "none",
@@ -313,9 +313,9 @@ func (c *Classifier) ClassifyWithContext(
 			}
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "gnome_keyring_pam_autounlock",
-				Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring Secret Service"},
+				Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring"},
 				Evidence:                evidence,
-				FingerprintLoginImpact:  "Login keyring remains locked after fingerprint login; applications requesting secrets will prompt for the keyring password",
+				FingerprintLoginImpact:  "Stays locked after fingerprint login; apps that need secrets will ask for the keyring password",
 				PasswordLoginComparison: "Login keyring unlocks automatically on password login via pam_gnome_keyring.so",
 				Impact: analyzerv1.Impact{
 					Severity:    "degraded",
@@ -324,7 +324,7 @@ func (c *Classifier) ClassifyWithContext(
 				Confidence: confidence,
 				SuggestedAction: &analyzerv1.SuggestedAction{
 					ActionID:    "suggest_keyring_manual_unlock",
-					Description: "Enter the keyring password on the first application secret request, or use password login when silent unlock is needed",
+					Description: "Unlock it when an app asks, or log in with your password",
 					NextStep:    "Applications using Secret Service (browsers, Git credential helpers, editors) will prompt once per session",
 				},
 			})
@@ -336,9 +336,9 @@ func (c *Classifier) ClassifyWithContext(
 		}
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "gnome_keyring_session_startup",
-			Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring Secret Service"},
+			Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  "No change: GNOME Keyring is started via desktop session startup without an observed PAM auto-unlock hook",
+			FingerprintLoginImpact:  "No change: session startup launches GNOME Keyring and no PAM unlock hook was observed",
 			PasswordLoginComparison: "Behaves identically to password login",
 			Impact: analyzerv1.Impact{
 				Severity:    "none",
@@ -360,9 +360,9 @@ func (c *Classifier) ClassifyWithContext(
 			// Package or D-Bus registration alone must NEVER be classified as confirmed degradation.
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "gnome_keyring_installed_no_pam",
-				Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring Secret Service"},
+				Component:               analyzerv1.Component{ID: "gnome_keyring", Label: "GNOME Keyring"},
 				Evidence:                pkgEv,
-				FingerprintLoginImpact:  "GNOME Keyring package or Secret Service registration is present, but no PAM auto-unlock hook was observed in the inspected login stack",
+				FingerprintLoginImpact:  "Installed, but no PAM unlock hook was observed for this login",
 				PasswordLoginComparison: "Without pam_gnome_keyring.so in the login PAM stack, password and fingerprint login behave similarly",
 				Impact: analyzerv1.Impact{
 					Severity:    "informational",
@@ -371,7 +371,7 @@ func (c *Classifier) ClassifyWithContext(
 				Confidence: "likely",
 				SuggestedAction: &analyzerv1.SuggestedAction{
 					ActionID:    "verify_keyring_usage",
-					Description: "Check whether your session starts GNOME Keyring manually or relies on PAM unlock",
+					Description: "Check whether your desktop expects GNOME Keyring to unlock at login",
 				},
 			})
 		}
@@ -381,9 +381,9 @@ func (c *Classifier) ClassifyWithContext(
 	if len(psig.otherDBusEv) > 0 {
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "secret_service_provider_other",
-			Component:               analyzerv1.Component{ID: "secret_service", Label: "Other Secret Service Provider"},
+			Component:               analyzerv1.Component{ID: "secret_service", Label: "Other secret store"},
 			Evidence:                psig.otherDBusEv,
-			FingerprintLoginImpact:  "An additional org.freedesktop.secrets provider is registered; its coupling to login password cannot be determined statically",
+			FingerprintLoginImpact:  "Another org.freedesktop.secrets provider is registered; whether it needs the login password is unknown",
 			PasswordLoginComparison: "Behavior relative to password login depends on how the provider unlocks its database",
 			Impact: analyzerv1.Impact{
 				Severity:    "informational",
@@ -392,7 +392,7 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: "unknown",
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "verify_secret_service_provider",
-				Description: "Verify how this Secret Service provider unlocks after biometric login",
+				Description: "Check how this provider unlocks after fingerprint login",
 			},
 		})
 	}
@@ -409,9 +409,9 @@ func (c *Classifier) ClassifyWithContext(
 		ev = append(ev, moduleEvidenceEither(pam, fpPAM, "pam_systemd_home.so")...)
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "systemd_homed_encryption",
-			Component:               analyzerv1.Component{ID: "systemd_homed", Label: "systemd-homed User Storage"},
+			Component:               analyzerv1.Component{ID: "systemd_homed", Label: "systemd-homed"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  "Encrypted home directory managed by systemd-homed cannot be unlocked with PAM fingerprint alone; password login is required",
+			FingerprintLoginImpact:  "A fingerprint cannot unlock this systemd-homed encrypted home; password login is required",
 			PasswordLoginComparison: "Password login provides the credential needed to unlock the systemd-homed area",
 			Impact: analyzerv1.Impact{
 				Severity:    "blocked",
@@ -420,7 +420,7 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: "confirmed",
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "homed_password_required",
-				Description: "Use password login or configure a systemd-homed FIDO2/PIN token instead of PAM fingerprint",
+				Description: "Log in with your password, or set up a FIDO2/PIN token in systemd-homed",
 				NextStep:    "Authenticate with password at the display manager prompt",
 			},
 		})
@@ -428,15 +428,19 @@ func (c *Classifier) ClassifyWithContext(
 		ev := moduleEvidenceEither(pam, fpPAM, "pam_systemd_home.so")
 		confidence := "likely"
 		impactDesc := "pam_systemd_home.so is configured in PAM; no managed systemd-homed identity was observed for the inspected user"
+		impact := "Affects only accounts managed by systemd-homed; could not check whether yours is one"
+		if storage != nil && storage.HomedDirChecked && !storage.HomedDirUnreadable {
+			impact = "Affects only accounts managed by systemd-homed; none was observed for the inspected user"
+		}
 		if storage != nil && storage.HomedDirUnreadable {
 			confidence = "unknown"
 			impactDesc = "pam_systemd_home.so is configured in PAM, but /var/lib/systemd/home could not be inspected"
 		}
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "systemd_homed_pam_module",
-			Component:               analyzerv1.Component{ID: "systemd_homed", Label: "systemd-homed PAM Module"},
+			Component:               analyzerv1.Component{ID: "systemd_homed", Label: "systemd-homed"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  "pam_systemd_home.so is active in PAM; it blocks biometric-only unlock only for accounts managed by systemd-homed",
+			FingerprintLoginImpact:  impact,
 			PasswordLoginComparison: "Regular local accounts are unaffected; systemd-homed accounts require a password or hardware token",
 			Impact: analyzerv1.Impact{
 				Severity:    "informational",
@@ -445,7 +449,7 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: confidence,
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "verify_homed_account",
-				Description: "Confirm with 'homectl list' whether your user account is managed by systemd-homed",
+				Description: "Confirm with: homectl list",
 			},
 		})
 	}
@@ -465,9 +469,9 @@ func (c *Classifier) ClassifyWithContext(
 		}
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "pam_mount_login_volume",
-			Component:               analyzerv1.Component{ID: "pam_mount", Label: "pam_mount Login-Time Encrypted Volumes"},
+			Component:               analyzerv1.Component{ID: "pam_mount", Label: "pam_mount volumes"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  "Volumes mounted via pam_mount.so using the login password will not mount automatically during fingerprint login",
+			FingerprintLoginImpact:  "Volumes that use the login password will not mount during fingerprint login",
 			PasswordLoginComparison: "pam_mount.so reuses the PAM password token during password login to unlock and mount volumes",
 			Impact: analyzerv1.Impact{
 				Severity:    severity,
@@ -476,15 +480,15 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: confidence,
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "pam_mount_password_or_boot",
-				Description: "Use password login when pam_mount volumes are required, or unlock volumes at boot instead of login",
+				Description: "Log in with your password when you need them, or unlock them at boot",
 			},
 		})
 	} else if psig.pkgStatus["pam_mount"] == "installed" {
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "pam_mount_installed_no_pam",
-			Component:               analyzerv1.Component{ID: "pam_mount", Label: "pam_mount Package"},
+			Component:               analyzerv1.Component{ID: "pam_mount", Label: "pam_mount"},
 			Evidence:                []protocol.Evidence{psig.pkgEvidence["pam_mount"]},
-			FingerprintLoginImpact:  "pam_mount is installed, but pam_mount.so was not observed in the inspected login PAM stack",
+			FingerprintLoginImpact:  "Installed, but pam_mount.so was not observed for this login",
 			PasswordLoginComparison: "Without pam_mount.so in the login PAM stack, login behavior is unchanged",
 			Impact: analyzerv1.Impact{
 				Severity:    "informational",
@@ -493,7 +497,7 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: "likely",
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "verify_pam_mount_config",
-				Description: "Verify whether /etc/security/pam_mount.conf.xml defines login-time volumes",
+				Description: "Check whether /etc/security/pam_mount.conf.xml defines volumes to mount at login",
 			},
 		})
 	}
@@ -503,9 +507,9 @@ func (c *Classifier) ClassifyWithContext(
 		ev := filterEvidenceBySubstring(storage.Evidence, "crypttab")
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "luks_crypttab_login_coupled",
-			Component:               analyzerv1.Component{ID: "crypttab", Label: "LUKS crypttab Keyscript Volume"},
+			Component:               analyzerv1.Component{ID: "crypttab", Label: "Encrypted volume"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  "A crypttab entry uses a custom keyscript; if it relies on login-time password pass-through, biometric login will not supply a password",
+			FingerprintLoginImpact:  "A crypttab entry uses a custom keyscript; if it needs the login password, fingerprint login will not supply it",
 			PasswordLoginComparison: "Custom keyscripts may depend on password availability depending on boot vs login invocation",
 			Impact: analyzerv1.Impact{
 				Severity:    "blocked",
@@ -514,7 +518,7 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: "unknown",
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "crypttab_verify_keyscript",
-				Description: "Verify that the keyscript unlocks the volume at boot before the display manager starts",
+				Description: "Check that the keyscript unlocks the volume at boot, before login",
 			},
 		})
 	}
@@ -522,9 +526,9 @@ func (c *Classifier) ClassifyWithContext(
 		ev := filterEvidenceBySubstring(storage.Evidence, "crypttab")
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "luks_crypttab_boot_unlock",
-			Component:               analyzerv1.Component{ID: "crypttab", Label: "LUKS Boot-Time Home Volume"},
+			Component:               analyzerv1.Component{ID: "crypttab", Label: "Encrypted home"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  "No change expected: /etc/crypttab home volume without a keyscript is typically unlocked at boot before the display manager starts",
+			FingerprintLoginImpact:  "No change expected: the volume in /etc/crypttab is typically unlocked at boot, before login",
 			PasswordLoginComparison: "Both password and fingerprint login run after boot-time cryptsetup unlock completes",
 			Impact: analyzerv1.Impact{
 				Severity:    "none",
@@ -561,9 +565,9 @@ func (c *Classifier) ClassifyWithContext(
 		}
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "pam_custom_modules",
-			Component:               analyzerv1.Component{ID: "pam_custom", Label: "Unrecognized PAM Modules"},
+			Component:               analyzerv1.Component{ID: "pam_custom", Label: "Other PAM modules"},
 			Evidence:                ev,
-			FingerprintLoginImpact:  fmt.Sprintf("Unrecognized auth/session PAM module(s) (%s) may depend on a password token that fingerprint login does not provide", strings.Join(names, ", ")),
+			FingerprintLoginImpact:  fmt.Sprintf("Unrecognized module(s) (%s) may need a password that fingerprint login does not provide", strings.Join(names, ", ")),
 			PasswordLoginComparison: "During password login these modules receive the user password via PAM_AUTHTOK if configured",
 			Impact: analyzerv1.Impact{
 				Severity:    "informational",
@@ -572,7 +576,7 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: "unknown",
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "review_custom_pam",
-				Description: "Review whether these custom PAM modules require PAM_AUTHTOK or password pass-through",
+				Description: "Check whether these modules need the login password (PAM_AUTHTOK)",
 			},
 		})
 	}
@@ -591,9 +595,9 @@ func (c *Classifier) ClassifyWithContext(
 	if len(pamIssueEv) > 0 {
 		findings = append(findings, analyzerv1.Finding{
 			FindingID:               "pam_incomplete_analysis",
-			Component:               analyzerv1.Component{ID: "pam_stack", Label: "PAM Configuration Visibility"},
+			Component:               analyzerv1.Component{ID: "pam_stack", Label: "PAM configuration"},
 			Evidence:                pamIssueEv,
-			FingerprintLoginImpact:  "Part of the PAM include stack could not be read or resolved; password-derived modules in unresolved files may be missed",
+			FingerprintLoginImpact:  "Some PAM files could not be read or resolved, so modules that need a password may be missed",
 			PasswordLoginComparison: "Full PAM behavior could not be verified statically from the accessible files",
 			Impact: analyzerv1.Impact{
 				Severity:    "informational",
@@ -602,7 +606,7 @@ func (c *Classifier) ClassifyWithContext(
 			Confidence: "unknown",
 			SuggestedAction: &analyzerv1.SuggestedAction{
 				ActionID:    "inspect_pam_includes",
-				Description: "Inspect the referenced PAM files and includes listed in Limitations",
+				Description: "Review the PAM files listed under the limits of this check",
 			},
 		})
 	}
@@ -617,9 +621,9 @@ func (c *Classifier) ClassifyWithContext(
 			biometricBlocker = true
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "fprintd_package_missing",
-				Component:               analyzerv1.Component{ID: "fprintd", Label: "fprintd Biometric Stack"},
+				Component:               analyzerv1.Component{ID: "fprintd", Label: "fprintd"},
 				Evidence:                []protocol.Evidence{psig.pkgEvidence["fprintd"]},
-				FingerprintLoginImpact:  "Fingerprint login cannot run because the fprintd package is not installed",
+				FingerprintLoginImpact:  "Fingerprint login cannot run: the fprintd package is not installed",
 				PasswordLoginComparison: "Password login continues to work normally",
 				Impact: analyzerv1.Impact{
 					Severity:    "blocked",
@@ -628,7 +632,7 @@ func (c *Classifier) ClassifyWithContext(
 				Confidence: "confirmed",
 				SuggestedAction: &analyzerv1.SuggestedAction{
 					ActionID:    "install_fprintd",
-					Description: "Install fprintd and enroll at least one fingerprint before using biometric login",
+					Description: "Install fprintd, then enroll a finger with 'fprintd-enroll'",
 				},
 			})
 		}
@@ -637,9 +641,9 @@ func (c *Classifier) ClassifyWithContext(
 			biometricBlocker = true
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "pam_fprintd_missing",
-				Component:               analyzerv1.Component{ID: "pam_fprintd", Label: "pam_fprintd PAM Module"},
+				Component:               analyzerv1.Component{ID: "pam_fprintd", Label: "pam_fprintd"},
 				Evidence:                []protocol.Evidence{*psig.pamFprintdEvidence},
-				FingerprintLoginImpact:  "Fingerprint PAM authentication cannot run because pam_fprintd.so is absent",
+				FingerprintLoginImpact:  "Fingerprint login cannot run: pam_fprintd.so is missing",
 				PasswordLoginComparison: "Password login continues to work normally",
 				Impact: analyzerv1.Impact{
 					Severity:    "blocked",
@@ -660,9 +664,9 @@ func (c *Classifier) ClassifyWithContext(
 				biometricBlocker = true
 				findings = append(findings, analyzerv1.Finding{
 					FindingID:               "fprintd_service_unavailable",
-					Component:               analyzerv1.Component{ID: "fprintd", Label: "fprintd systemd Service"},
+					Component:               analyzerv1.Component{ID: "fprintd", Label: "fprintd service"},
 					Evidence:                []protocol.Evidence{*psig.fprintdServiceEv},
-					FingerprintLoginImpact:  "Fingerprint login cannot activate fprintd.service because the unit is missing or masked",
+					FingerprintLoginImpact:  "Fingerprint login cannot start fprintd.service: the unit is missing or masked",
 					PasswordLoginComparison: "Password login does not depend on fprintd.service",
 					Impact: analyzerv1.Impact{
 						Severity:    "blocked",
@@ -671,7 +675,7 @@ func (c *Classifier) ClassifyWithContext(
 					Confidence: "confirmed",
 					SuggestedAction: &analyzerv1.SuggestedAction{
 						ActionID:    "unmask_fprintd",
-						Description: "Ensure fprintd is installed and fprintd.service is not masked",
+						Description: "Check that fprintd is installed and fprintd.service is not masked",
 					},
 				})
 			}
@@ -684,9 +688,9 @@ func (c *Classifier) ClassifyWithContext(
 				biometricBlocker = true
 				findings = append(findings, analyzerv1.Finding{
 					FindingID:               "fprintd_no_reader",
-					Component:               analyzerv1.Component{ID: "fprintd", Label: "Fingerprint Reader Hardware"},
+					Component:               analyzerv1.Component{ID: "fprintd", Label: "Fingerprint reader"},
 					Evidence:                []protocol.Evidence{*psig.fprintdEnrollEv},
-					FingerprintLoginImpact:  "No supported fingerprint reader was detected by fprintd; login falls back to password",
+					FingerprintLoginImpact:  "fprintd detected no supported reader; login falls back to the password",
 					PasswordLoginComparison: "Password login works identically",
 					Impact: analyzerv1.Impact{
 						Severity:    "blocked",
@@ -695,16 +699,16 @@ func (c *Classifier) ClassifyWithContext(
 					Confidence: "confirmed",
 					SuggestedAction: &analyzerv1.SuggestedAction{
 						ActionID:    "check_reader_hardware",
-						Description: "Verify reader connection and libfprint device support with 'fprintd-list'",
+						Description: "Check the connection and libfprint support with: fprintd-list <user>",
 					},
 				})
 			case "no_enrolled_fingers":
 				biometricBlocker = true
 				findings = append(findings, analyzerv1.Finding{
 					FindingID:               "fprintd_no_enrolled_fingers",
-					Component:               analyzerv1.Component{ID: "fprintd", Label: "Enrolled Fingerprints"},
+					Component:               analyzerv1.Component{ID: "fprintd", Label: "Enrolled prints"},
 					Evidence:                []protocol.Evidence{*psig.fprintdEnrollEv},
-					FingerprintLoginImpact:  "A fingerprint reader is present, but the inspected user has no enrolled fingerprints; login will use password",
+					FingerprintLoginImpact:  "The inspected user has no enrolled fingerprints; login will use the password",
 					PasswordLoginComparison: "Password login works identically",
 					Impact: analyzerv1.Impact{
 						Severity:    "blocked",
@@ -713,16 +717,16 @@ func (c *Classifier) ClassifyWithContext(
 					Confidence: "confirmed",
 					SuggestedAction: &analyzerv1.SuggestedAction{
 						ActionID:    "enroll_fingerprint",
-						Description: "Enroll at least one finger for your user account",
+						Description: "Enroll a finger as your regular user with: fprintd-enroll",
 						NextStep:    "Run 'fprintd-enroll' as your regular desktop user",
 					},
 				})
 			case "enrolled":
 				findings = append(findings, analyzerv1.Finding{
 					FindingID:               "fprintd_ready",
-					Component:               analyzerv1.Component{ID: "fprintd", Label: "fprintd Biometric Stack"},
+					Component:               analyzerv1.Component{ID: "fprintd", Label: "Fingerprint reader"},
 					Evidence:                []protocol.Evidence{*psig.fprintdEnrollEv},
-					FingerprintLoginImpact:  "Fingerprint reader and enrolled prints are available for the inspected user",
+					FingerprintLoginImpact:  "Reader and enrolled prints are available for the inspected user",
 					PasswordLoginComparison: "Both fingerprint and password login are available",
 					Impact: analyzerv1.Impact{
 						Severity:    "none",
@@ -748,9 +752,9 @@ func (c *Classifier) ClassifyWithContext(
 			}
 			findings = append(findings, analyzerv1.Finding{
 				FindingID:               "fprintd_readiness_unknown",
-				Component:               analyzerv1.Component{ID: "fprintd", Label: "fprintd Biometric Readiness"},
+				Component:               analyzerv1.Component{ID: "fprintd", Label: "Fingerprint reader"},
 				Evidence:                ev,
-				FingerprintLoginImpact:  "Could not verify fprintd service, reader, or fingerprint enrollment status in this environment",
+				FingerprintLoginImpact:  "Could not verify the fprintd service, the reader, or the enrolled prints",
 				PasswordLoginComparison: "Password login does not depend on fprintd availability",
 				Impact: analyzerv1.Impact{
 					Severity:    "informational",
@@ -759,7 +763,7 @@ func (c *Classifier) ClassifyWithContext(
 				Confidence: "unknown",
 				SuggestedAction: &analyzerv1.SuggestedAction{
 					ActionID:    "verify_fprintd_manually",
-					Description: "Verify reader and enrolled fingerprints manually with 'fprintd-list <user>'",
+					Description: "Check them with: fprintd-list <user>",
 				},
 			})
 		}

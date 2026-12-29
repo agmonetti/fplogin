@@ -12,9 +12,10 @@ import (
 	"fplogin/internal/platformclient"
 	"fplogin/internal/processrunner"
 	"fplogin/internal/protocol"
+	"fplogin/internal/termui"
 )
 
-func listComponents() error {
+func listComponents(verbose bool) error {
 	if os.Getuid() == 0 || os.Geteuid() == 0 {
 		return fmt.Errorf("run as an ordinary user")
 	}
@@ -58,6 +59,17 @@ func listComponents() error {
 	packageAdapters, err := adapters.Discover(ctx, adapterPaths, host)
 	if err != nil {
 		return err
+	}
+	if !verbose {
+		var rows []termui.Row
+		for _, p := range packageProviders {
+			rows = append(rows, termui.Row{Label: "Platform", Text: p.Descriptor.PlatformID + " " + p.Descriptor.PlatformVersion})
+		}
+		for _, a := range packageAdapters {
+			rows = append(rows, termui.Row{Label: "Adapter", Text: a.Descriptor.AdapterID + " " + a.Descriptor.AdapterVersion})
+		}
+		fmt.Printf("%s\n\n%s\nPaths: fplogin components --verbose\n", outStyle.Title("Packaged components"), outStyle.Rows(rows))
+		return nil
 	}
 	for _, p := range packageProviders {
 		fmt.Printf("provider %s: %s (assets: %s)\n", p.Descriptor.PlatformID, p.ExecutablePath, p.AssetRootPath)

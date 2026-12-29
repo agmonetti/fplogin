@@ -3,6 +3,7 @@ package analyze
 import (
 	"bufio"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,7 +76,7 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "storage_read_error",
 				Path:     homedPath,
-				Message:  fmt.Sprintf("Could not check systemd-homed identity %q: %v", homedPath, err),
+				Message:  fmt.Sprintf("Could not check systemd-homed identity %q: %v", homedPath, cause(err)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -89,7 +90,7 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "storage_read_error",
 				Path:     pamMountPath,
-				Message:  fmt.Sprintf("Could not stat pam_mount config %q: %v", pamMountPath, err),
+				Message:  fmt.Sprintf("Could not stat pam_mount config %q: %v", pamMountPath, cause(err)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -102,7 +103,7 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "storage_read_error",
 				Path:     pamMountPath,
-				Message:  fmt.Sprintf("Could not read pam_mount config %q: %v", pamMountPath, openErr),
+				Message:  fmt.Sprintf("Could not read pam_mount config %q: %v", pamMountPath, cause(openErr)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		} else {
@@ -140,7 +141,7 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 				facts.Issues = append(facts.Issues, ProbeIssue{
 					Code:     "storage_read_error",
 					Path:     pamMountPath,
-					Message:  fmt.Sprintf("Error scanning pam_mount config %q: %v", pamMountPath, scanErr),
+					Message:  fmt.Sprintf("Error scanning pam_mount config %q: %v", pamMountPath, cause(scanErr)),
 					Evidence: []protocol.Evidence{ev},
 				})
 			} else {
@@ -161,7 +162,7 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "storage_read_error",
 				Path:     crypttabPath,
-				Message:  fmt.Sprintf("Could not stat %q: %v", crypttabPath, err),
+				Message:  fmt.Sprintf("Could not stat %q: %v", crypttabPath, cause(err)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -174,7 +175,7 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 			facts.Issues = append(facts.Issues, ProbeIssue{
 				Code:     "storage_read_error",
 				Path:     crypttabPath,
-				Message:  fmt.Sprintf("Could not read %q (often root-only 0600): %v", crypttabPath, openErr),
+				Message:  fmt.Sprintf("Could not read %q: %v", crypttabPath, cause(openErr)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		} else {
@@ -219,7 +220,7 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 				facts.Issues = append(facts.Issues, ProbeIssue{
 					Code:     "storage_read_error",
 					Path:     crypttabPath,
-					Message:  fmt.Sprintf("Error scanning %q: %v", crypttabPath, scanErr),
+					Message:  fmt.Sprintf("Error scanning %q: %v", crypttabPath, cause(scanErr)),
 					Evidence: []protocol.Evidence{ev},
 				})
 			} else if len(facts.CrypttabEntries) > 0 {
@@ -234,4 +235,13 @@ func ProbeStorage(root, username string) (*StorageFacts, error) {
 	}
 
 	return facts, nil
+}
+
+// cause drops the operation and path that os errors repeat, since messages
+// already name the file.
+func cause(err error) error {
+	if pathErr, ok := err.(*fs.PathError); ok {
+		return pathErr.Err
+	}
+	return err
 }

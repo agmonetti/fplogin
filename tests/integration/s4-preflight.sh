@@ -123,7 +123,7 @@ for case in fresh stock alternate active graphical-wants-disabled graphical-want
         select=$(user install --dry-run)
         grep -Fq 'Selectable preview: org.fplogin.adapter.sddm/sddm-local' <<< "$select"
         if grep -Fq 'Preview SHA-256:' <<< "$select"; then exit 1; fi
-        out=$(user install --dry-run --target org.fplogin.adapter.sddm/sddm-local)
+        out=$(user install --dry-run --verbose --target org.fplogin.adapter.sddm/sddm-local)
         grep -Fq 'Preview SHA-256:' <<< "$out"
         grep -Fq 'Conditional preview only' <<< "$out"
         grep -Fq 'hardware.fingerprint_reader"' <<< "$out"

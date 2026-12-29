@@ -54,8 +54,11 @@ func TestCLISafeguardsAndHelp(t *testing.T) {
 		{[]string{"uninstall", "--help"}, 0, "-modified-files"},
 		{[]string{"recover", "--help"}, 0, "Reconciles any interrupted"},
 		{[]string{"status", "--help"}, 0, "The system manifest normally requires root: sudo fplogin status"},
-		{[]string{"analyze", "--help"}, 0, "fplogin analyze [--summary | --json]"},
-		{[]string{"analyze", "--summary", "--json"}, 2, "choose either --summary or --json"},
+		{[]string{"analyze", "--help"}, 0, "fplogin analyze [--verbose | --json]"},
+		{[]string{"analyze", "--summary", "--json"}, 2, "choose only one of --summary, --verbose or --json"},
+		{[]string{"analyze", "--verbose", "--json"}, 2, "choose only one of --summary, --verbose or --json"},
+		{[]string{"install", "--dry-run", "--verbose", "--help"}, 0, "full package, service and target inventory"},
+		{[]string{"nonsense"}, 1, "See the available commands with: fplogin help"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -109,20 +112,54 @@ func TestCLI_Status(t *testing.T) {
 	if err := os.WriteFile(configPath, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	check := func(want string) {
+	check := func(want string, unwanted ...string) {
 		t.Helper()
-		out, err := exec.Command(bin, "status", "--manifest", path).Output()
-		rows := strings.SplitN(string(out), "\n", 3)
-		if err != nil || len(rows) < 3 || !strings.Contains(rows[1], "Integrity:") || !strings.Contains(string(out), want) ||
-			!strings.Contains(rows[2], "CLI version:          "+version) || !strings.Contains(rows[2], "Version at install:   "+m.FPLoginVersion) || strings.ContainsRune(string(out), '\x1b') {
-			t.Fatalf("status should report %q above separately labeled versions: %v (%q)", want, err, out)
+		cmd := exec.Command(bin, "status", "--manifest", path)
+		cmd.Env = append(os.Environ(), "TERM=xterm-256color", "LANG=en_US.UTF-8")
+		out, err := cmd.Output()
+		text := string(out)
+		integrity, installed := strings.Index(text, "Integrity   "+want), strings.Index(text, "with fplogin "+m.FPLoginVersion)
+		if want[0] == ' ' { // a note under the integrity row
+			integrity = strings.Index(text, want)
+		}
+		if err != nil || !strings.HasPrefix(text, "fplogin "+version+", installed for ") || integrity < 0 || installed < integrity || strings.ContainsRune(text, '\x1b') {
+			t.Fatalf("status should report %q above the installed version: %v (%q)", want, err, text)
+		}
+		for _, no := range unwanted {
+			if strings.Contains(text, no) {
+				t.Fatalf("status should not contain %q: %q", no, text)
+			}
 		}
 	}
-	check("Intact (all file checksums match)")
+	details, err := func() ([]byte, error) {
+		if err := os.WriteFile(configPath, data, 0o644); err != nil {
+			return nil, err
+		}
+		return exec.Command(bin, "status", "--verbose", "--manifest", path).Output()
+	}()
+	if err != nil || !strings.Contains(string(details), "CLI version:          "+version) || !strings.Contains(string(details), "Install verification: "+m.Verification.ReportID) {
+		t.Fatalf("status --verbose should keep every recorded field: %v (%q)", err, details)
+	}
+	check("Intact (all file checksums match)", "resets settings", "CLI version")
 	if out, err := exec.Command(bin, "config", "set", "--path", configPath, "--overlay", "true").CombinedOutput(); err != nil {
 		t.Fatalf("config set: %v (%q)", err, out)
 	}
-	check("Modified since installation: " + configPath)
+	check("Only your settings changed since install", "Mismatches", "Modified since")
+	check(" Customized settings: " + configPath)
+	check(" Note: 'sudo fplogin install' resets settings to their defaults")
+
+	// Anything 'config set' would not write is still reported as a mismatch.
+	customized, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []string{"# note\n", "HaltCommand=/bin/true\n"} {
+		if err := os.WriteFile(configPath, append(customized, extra...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		check("Mismatches detected (1 modified or missing)", "Only your settings")
+		check(" Modified since installation: " + configPath)
+	}
 	if os.Geteuid() != 0 {
 		if err := os.Chmod(configPath, 0); err != nil {
 			t.Fatal(err)
@@ -132,7 +169,8 @@ func TestCLI_Status(t *testing.T) {
 	if err := os.Remove(configPath); err != nil {
 		t.Fatal(err)
 	}
-	check("Missing: " + configPath)
+	check("Mismatches detected (1 modified or missing)")
+	check(" Missing: " + configPath)
 
 	m.InstalledFiles = m.InstalledFiles[:0]
 	if err := manifest.Publish(path, m); err != nil {
@@ -211,12 +249,20 @@ func TestCLI_AnalyzeOfflineFixtureUsesPasswdAndNonZeroMetadata(t *testing.T) {
 		t.Errorf("expected offline_root_mode limitation, got %+v", rep.Limitations)
 	}
 
-	out, err = exec.CommandContext(ctx, bin, append(args, "--summary")...).Output()
-	text := string(out)
-	if err != nil || !strings.HasPrefix(text, "Fingerprint login summary") ||
-		!strings.Contains(text, "[DEGRADED / confirmed]") || !strings.Contains(text, "offline_root_mode") ||
+	summary, err := exec.CommandContext(ctx, bin, args...).Output()
+	text := string(summary)
+	if err != nil || !strings.HasPrefix(text, "Fingerprint login: 1 difference") ||
+		!strings.Contains(text, "[differs] GNOME Keyring") || !strings.Contains(text, "Offline filesystem root") ||
 		strings.Contains(text, "  Evidence:") || strings.Contains(text, "DO_NOT_LEAK_SECRET") || strings.ContainsRune(text, '\x1b') {
-		t.Fatalf("unexpected analyze --summary output: %v (%q)", err, out)
+		t.Fatalf("unexpected default analyze output: %v (%q)", err, text)
+	}
+	if out, err := exec.CommandContext(ctx, bin, append(args, "--summary")...).Output(); err != nil || string(out) != text {
+		t.Fatalf("--summary should match the default output: %v (%q)", err, out)
+	}
+	out, err = exec.CommandContext(ctx, bin, append(args, "--verbose")...).Output()
+	if text := string(out); err != nil || !strings.Contains(text, "[DEGRADED / confirmed] GNOME Keyring") ||
+		!strings.Contains(text, "  Evidence:") || !strings.Contains(text, "[offline_root_mode]") || strings.Contains(text, "DO_NOT_LEAK_SECRET") {
+		t.Fatalf("unexpected analyze --verbose output: %v (%q)", err, text)
 	}
 }
 
@@ -250,11 +296,11 @@ func TestRunInstallPostflight_NonFatalAndSUDOUserAware(t *testing.T) {
 	runInstallPostflight(context.Background(), bridge, &install.Result{ManifestPath: manifestPath}, &stdout, &stderr)
 
 	out := stdout.String()
-	if !strings.Contains(out, "System Analysis: Password-Derived Facilities") {
-		t.Fatalf("expected postflight terminal header, got stdout=%q stderr=%q", out, stderr.String())
+	if !strings.Contains(out, "Fingerprint login: ") {
+		t.Fatalf("expected postflight summary, got stdout=%q stderr=%q", out, stderr.String())
 	}
-	if !strings.Contains(out, "postflight_no_desktop_user") {
-		t.Errorf("expected postflight_no_desktop_user limitation when SUDO_USER is empty, got:\n%s", out)
+	if !strings.Contains(out, "Installer ran as root without SUDO_USER") {
+		t.Errorf("expected the missing desktop user limitation when SUDO_USER is empty, got:\n%s", out)
 	}
 	if strings.Contains(strings.ToLower(out), "fingerprint login is safe") {
 		t.Errorf("postflight output must not contain false safety claim:\n%s", out)

@@ -65,7 +65,7 @@ func (f *SessionFacts) inspectAutostartDir(dir string) {
 			f.Issues = append(f.Issues, ProbeIssue{
 				Code:     "session_read_error",
 				Path:     dir,
-				Message:  fmt.Sprintf("Could not read autostart directory %q: %v", dir, err),
+				Message:  fmt.Sprintf("Could not read autostart directory %q: %v", dir, cause(err)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -85,7 +85,7 @@ func (f *SessionFacts) inspectAutostartDir(dir string) {
 			f.Issues = append(f.Issues, ProbeIssue{
 				Code:     "session_read_error",
 				Path:     desktopPath,
-				Message:  fmt.Sprintf("Could not read autostart entry %q: %v", desktopPath, readErr),
+				Message:  fmt.Sprintf("Could not read autostart entry %q: %v", desktopPath, cause(readErr)),
 				Evidence: []protocol.Evidence{ev},
 			})
 			continue
@@ -146,7 +146,7 @@ func (f *SessionFacts) inspectUserSystemdDir(dir string) {
 			f.Issues = append(f.Issues, ProbeIssue{
 				Code:     "session_read_error",
 				Path:     dir,
-				Message:  fmt.Sprintf("Could not read user systemd directory %q: %v", dir, err),
+				Message:  fmt.Sprintf("Could not read user systemd directory %q: %v", dir, cause(err)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -188,7 +188,7 @@ func (f *SessionFacts) inspectUserSystemdDir(dir string) {
 					f.Issues = append(f.Issues, ProbeIssue{
 						Code:     "session_read_error",
 						Path:     full,
-						Message:  fmt.Sprintf("Could not read user systemd wants directory %q: %v", full, subErr),
+						Message:  fmt.Sprintf("Could not read user systemd wants directory %q: %v", full, cause(subErr)),
 						Evidence: []protocol.Evidence{ev},
 					})
 				}
@@ -215,7 +215,7 @@ func (f *SessionFacts) inspectHyprlandConfig(hyprConfig string) {
 			f.Issues = append(f.Issues, ProbeIssue{
 				Code:     "session_read_error",
 				Path:     hyprConfig,
-				Message:  fmt.Sprintf("Could not stat Hyprland config %q: %v", hyprConfig, err),
+				Message:  fmt.Sprintf("Could not stat Hyprland config %q: %v", hyprConfig, cause(err)),
 				Evidence: []protocol.Evidence{ev},
 			})
 		}
@@ -232,7 +232,7 @@ func (f *SessionFacts) inspectHyprlandConfig(hyprConfig string) {
 		f.Issues = append(f.Issues, ProbeIssue{
 			Code:     "session_read_error",
 			Path:     hyprConfig,
-			Message:  fmt.Sprintf("Could not read Hyprland config %q: %v", hyprConfig, openErr),
+			Message:  fmt.Sprintf("Could not read Hyprland config %q: %v", hyprConfig, cause(openErr)),
 			Evidence: []protocol.Evidence{ev},
 		})
 		return
@@ -261,7 +261,7 @@ func (f *SessionFacts) inspectHyprlandConfig(hyprConfig string) {
 		f.Issues = append(f.Issues, ProbeIssue{
 			Code:     "session_read_error",
 			Path:     hyprConfig,
-			Message:  fmt.Sprintf("Error scanning Hyprland config %q: %v", hyprConfig, scanErr),
+			Message:  fmt.Sprintf("Error scanning Hyprland config %q: %v", hyprConfig, cause(scanErr)),
 			Evidence: []protocol.Evidence{ev},
 		})
 		return

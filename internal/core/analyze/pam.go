@@ -192,7 +192,7 @@ func (s *PAMStack) parseFile(pamDir, filePath string, depth, maxDepth int, parse
 		s.Issues = append(s.Issues, ProbeIssue{
 			Code:     "pam_read_error",
 			Path:     cleanPath,
-			Message:  fmt.Sprintf("Failed to read PAM file %q: %v", cleanPath, err),
+			Message:  fmt.Sprintf("Failed to read PAM file %q: %v", cleanPath, cause(err)),
 			Evidence: []protocol.Evidence{ev},
 		})
 		return fmt.Errorf("open PAM file %q: %w", cleanPath, err)
@@ -270,7 +270,7 @@ func (s *PAMStack) parseFile(pamDir, filePath string, depth, maxDepth int, parse
 		s.Issues = append(s.Issues, ProbeIssue{
 			Code:     "pam_read_error",
 			Path:     cleanPath,
-			Message:  fmt.Sprintf("Failed to scan PAM file %q: %v", cleanPath, err),
+			Message:  fmt.Sprintf("Failed to scan PAM file %q: %v", cleanPath, cause(err)),
 			Evidence: []protocol.Evidence{ev},
 		})
 		return fmt.Errorf("scan PAM file %q: %w", cleanPath, err)

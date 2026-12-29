@@ -17,7 +17,7 @@ docker run --rm --pull never --network none --cap-drop ALL --cap-add SETUID --ca
         test "$(stat -c %u:%g:%a /usr/lib/fplogin/$d/assets)" = 0:0:755
     done
     run_user() { setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; }
-    found=$(run_user /usr/bin/fplogin components)
+    found=$(run_user /usr/bin/fplogin components --verbose)
     printf "%s\n" "$found"
     grep -Fxq "provider org.fplogin.platform.arch: /usr/lib/fplogin/platforms/bin/fplogin-platform-arch (assets: /usr/lib/fplogin/platforms/assets)" <<< "$found"
     grep -Fxq "adapter org.fplogin.adapter.sddm: /usr/lib/fplogin/adapters/bin/fplogin-adapter-sddm (assets: /usr/lib/fplogin/adapters/assets)" <<< "$found"

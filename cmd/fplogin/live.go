@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -16,7 +17,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"fplogin/internal/adapterclient"
 	"fplogin/internal/core/discovery"
@@ -29,6 +29,7 @@ import (
 	adapterv1 "fplogin/internal/protocol/adapter/v1"
 	manifestv1 "fplogin/internal/protocol/manifest/v1"
 	platformv1 "fplogin/internal/protocol/platform/v1"
+	"fplogin/internal/termui"
 )
 
 const systemStateRoot = "/var/lib/fplogin"
@@ -46,12 +47,6 @@ func requireRoot(cmd string) error {
 		return fmt.Errorf("%s requires root privileges (run with sudo)", cmd)
 	}
 	return nil
-}
-
-func isTerminal(f *os.File) bool {
-	var termios syscall.Termios
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), uintptr(syscall.TCGETS), uintptr(unsafe.Pointer(&termios)))
-	return errno == 0
 }
 
 func newLiveClients() (platformclient.Client, adapterclient.Client, error) {
@@ -457,17 +452,89 @@ func discoverPackagedProvider(ctx context.Context, pc platformclient.Client, hos
 }
 
 func printExecutablePlanSummary(plan adapterv1.ChangePlan, target adapterv1.DetectedTarget, dmState adapterv1.DisplayManagerState, planDigest string) {
-	fmt.Printf("Proposed fplogin installation plan\n")
+	fmt.Printf("%s\n\n", outStyle.Title("Proposed fplogin installation plan"))
 	fmt.Printf("  Target:          %s (%s/%s)\n", target.DisplayName, plan.AdapterID, target.InstanceID)
 	fmt.Printf("  Mode:            %s\n", plan.Mode)
 	fmt.Printf("  Plan SHA-256:    %s\n", planDigest)
-	if len(dmState.ConflictingInstances) > 0 {
-		fmt.Printf("  Conflicting DM:  %s (requires separate explicit replacement approval)\n", strings.Join(dmState.ConflictingInstances, ", "))
-	}
-	fmt.Printf("  Operations (%d):\n", len(plan.Operations))
+	fmt.Printf("\n%s\n", outStyle.Title(fmt.Sprintf("Changes (%d)", len(plan.Operations))))
 	for i, op := range plan.Operations {
-		fmt.Printf("    %2d. [%s] %s\n", i+1, op.Kind, op.OperationID)
+		fmt.Print(outStyle.Para(fmt.Sprintf("  %2d. ", i+1), describeOperation(op)))
 	}
+	var warnings []termui.Row
+	if len(dmState.ConflictingInstances) > 0 {
+		warnings = append(warnings, termui.Row{Level: termui.Check, Label: "Conflicting DM", Text: strings.Join(dmState.ConflictingInstances, ", ") + " (requires separate explicit replacement approval)"})
+	}
+	if path := overwrittenSettings(plan.Operations); path != "" {
+		warnings = append(warnings, termui.Row{Level: termui.Check, Label: "Your settings", Text: path + " will be replaced with default settings", Notes: []string{termui.Hint("Note your current values first: fplogin config show")}})
+	}
+	if len(warnings) > 0 {
+		fmt.Printf("\n%s", outStyle.Rows(warnings))
+	}
+	fmt.Println()
+}
+
+// describeOperation says what an operation does in plain words. Anything it does
+// not recognize keeps its kind and ID, so no operation is hidden from approval.
+func describeOperation(op protocol.Operation) string {
+	var p struct {
+		Path        string `json:"path"`
+		Destination string `json:"destination_path"`
+		Package     string `json:"package_reference"`
+		Service     string `json:"service_reference"`
+		Enabled     any    `json:"enabled"`
+		Active      any    `json:"active"`
+	}
+	fallback := fmt.Sprintf("[%s] %s", op.Kind, op.OperationID)
+	if err := json.Unmarshal(op.Parameters, &p); err != nil {
+		return fallback
+	}
+	enabled, hasEnabled := p.Enabled.(bool)
+	active, hasActive := p.Active.(bool)
+	switch {
+	case op.Kind == protocol.CreateDirectory && p.Path != "":
+		return "Create directory " + p.Path
+	case op.Kind == protocol.WriteFileAtomic && p.Destination != "":
+		return "Write " + p.Destination
+	case op.Kind == protocol.RemoveOwnedFile && p.Path != "":
+		return "Remove " + p.Path
+	case op.Kind == protocol.InstallPackageArtifact && p.Package != "":
+		return "Install package " + p.Package
+	case op.Kind == protocol.RemoveOwnedPackage && p.Package != "":
+		return "Remove package " + p.Package
+	case op.Kind == protocol.SetServiceEnabled && p.Service != "" && hasEnabled:
+		if enabled {
+			return "Enable " + p.Service + " at boot"
+		}
+		return "Disable " + p.Service + " at boot"
+	case op.Kind == protocol.SetServiceActive && p.Service != "" && hasActive:
+		if active {
+			return "Start " + p.Service + " now"
+		}
+		return "Stop " + p.Service + " now"
+	}
+	return fallback
+}
+
+// overwrittenSettings returns the settings file if the plan would replace its
+// current content with something different.
+func overwrittenSettings(operations []protocol.Operation) string {
+	for _, op := range operations {
+		var p struct {
+			Destination string `json:"destination_path"`
+			SHA256      string `json:"sha256"`
+		}
+		if op.Kind != protocol.WriteFileAtomic || json.Unmarshal(op.Parameters, &p) != nil || p.Destination != defaultConfigDropIn {
+			continue
+		}
+		data, err := os.ReadFile(p.Destination)
+		if err != nil {
+			return ""
+		}
+		if sum := sha256.Sum256(data); !strings.EqualFold(hex.EncodeToString(sum[:]), p.SHA256) {
+			return p.Destination
+		}
+	}
+	return ""
 }
 
 func liveInstall(args []string) {
@@ -492,8 +559,7 @@ Example: fplogin install --dry-run
 		os.Exit(2)
 	}
 	if err := requireRoot("install"); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\nTo preview without making changes: fplogin install --dry-run\n", err)
-		os.Exit(1)
+		fail(1, err.Error(), "To preview without making changes: fplogin install --dry-run")
 	}
 	var absArtifacts string
 	var artifacts []cliArtifactMeta
@@ -501,19 +567,16 @@ Example: fplogin install --dry-run
 		var err error
 		absArtifacts, err = filepath.Abs(*artifactsDir)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: install: %v\n", err)
-			os.Exit(1)
+			fail(1, fmt.Sprintf("install: %v", err))
 		}
 		artifacts, err = scanOfflineArtifacts(absArtifacts)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: install: %v\n", err)
-			os.Exit(1)
+			fail(1, fmt.Sprintf("install: %v", err))
 		}
 	}
 	pc, ac, err := newLiveClients()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: install: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("install: %v", err))
 	}
 	bridge := &cliLiveBridge{
 		pc:        pc,
@@ -545,7 +608,7 @@ Example: fplogin install --dry-run
 				}
 				return nil
 			}
-			if !isTerminal(os.Stdin) {
+			if !termui.IsTerminal(os.Stdin) {
 				extra := ""
 				if needsReplaceApproval {
 					extra = " --approve-replace-dm"
@@ -572,15 +635,14 @@ Example: fplogin install --dry-run
 
 	res, err := install.Run(context.Background(), cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: install failed: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("install failed: %v", err))
 	}
-	fmt.Printf("fplogin installation completed successfully.\n")
+	fmt.Printf("%s\n\n", outStyle.Title("fplogin installation completed successfully."))
 	fmt.Printf("  Transaction ID: %s\n", res.TransactionID)
 	fmt.Printf("  Mode:           %s\n", res.Mode)
 	fmt.Printf("  Manifest:       %s\n", res.ManifestPath)
 	fmt.Printf("  Journal:        %s\n", res.JournalPath)
-	fmt.Printf("  Note:           Verify fingerprint reader and enrolled prints with 'fprintd-list <user>'. Password login remains available.\n")
+	fmt.Printf("\nPassword login remains available.\n%s\n", termui.Hint("Verify the reader and your enrolled prints with: fprintd-list <user>"))
 
 	// Phase 13: Read-only, non-fatal postflight behavioral-difference report.
 	runInstallPostflight(context.Background(), bridge, res, os.Stdout, os.Stderr)
@@ -604,20 +666,17 @@ Example: sudo fplogin uninstall --modified-files preserve
 		os.Exit(2)
 	}
 	if err := requireRoot("uninstall"); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		fail(1, err.Error())
 	}
 	pc, ac, err := newLiveClients()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: uninstall: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("uninstall: %v", err))
 	}
 	ctx := context.Background()
 	host := liveHostContext()
 	provider, err := discoverPackagedProvider(ctx, pc, host)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: uninstall: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("uninstall: %v", err))
 	}
 	bridge := &cliLiveBridge{pc: pc, ac: ac, provider: provider}
 
@@ -637,7 +696,7 @@ Example: sudo fplogin uninstall --modified-files preserve
 			if *yes {
 				return nil
 			}
-			if !isTerminal(os.Stdin) {
+			if !termui.IsTerminal(os.Stdin) {
 				return fmt.Errorf("non-interactive uninstall requires --yes (plan %s)", planDigest[:12])
 			}
 			reader := bufio.NewReader(os.Stdin)
@@ -651,10 +710,9 @@ Example: sudo fplogin uninstall --modified-files preserve
 		},
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: uninstall failed: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("uninstall failed: %v", err))
 	}
-	fmt.Printf("fplogin uninstallation completed successfully.\n")
+	fmt.Printf("%s\n\n", outStyle.Title("fplogin uninstallation completed successfully."))
 	fmt.Printf("  Transaction ID: %s\n", res.TransactionID)
 	fmt.Printf("  Journal:        %s\n", res.JournalPath)
 	if len(res.PreservedFiles) > 0 {
@@ -676,26 +734,22 @@ func runRecover(args []string) {
 		os.Exit(2)
 	}
 	if err := requireRoot("recover"); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		fail(1, err.Error())
 	}
 	pc, ac, err := newLiveClients()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: recover: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("recover: %v", err))
 	}
 	ctx := context.Background()
 	host := liveHostContext()
 	provider, err := discoverPackagedProvider(ctx, pc, host)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: recover: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("recover: %v", err))
 	}
 	bridge := &cliLiveBridge{pc: pc, ac: ac, provider: provider}
 
 	if err := install.RecoverPending(ctx, systemStateRoot, nil, bridge); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: recover failed: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("recover failed: %v", err))
 	}
-	fmt.Printf("Recovery completed cleanly.\n")
+	fmt.Println(outStyle.Title("Recovery completed cleanly."))
 }

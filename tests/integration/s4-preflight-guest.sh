@@ -58,7 +58,7 @@ preview() {
         out=$inventory
         match "Selectable preview: $target"
         not_match 'Preview SHA-256:'
-        out=$(user fplogin install --dry-run --target "$target" 2>&1) || { echo "$out"; return 1; }
+        out=$(user fplogin install --dry-run --verbose --target "$target" 2>&1) || { echo "$out"; return 1; }
         printf '%s\n' "$out"
         first=$(grep -F 'Preview SHA-256:' <<< "$out")
         test "$first" = "$(user fplogin install --dry-run --target "$target" | grep -F 'Preview SHA-256:')"

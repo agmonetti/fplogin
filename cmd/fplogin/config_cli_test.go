@@ -31,10 +31,10 @@ func TestCLI_ConfigSettingsOutput(t *testing.T) {
 		t.Fatalf("missing-file output: %q", got)
 	}
 	flags := []string{"--overlay", "true", "--retry-key", "F8", "--timeout", "30"}
-	if got := run("set", flags...); !strings.Contains(got, "Disabled → Enabled") || !strings.Contains(got, "F4 → F8") || strings.Contains(got, "Scan timeout") {
+	if got := run("set", flags...); !strings.Contains(got, "Off → On") || !strings.Contains(got, "F4 → F8") || strings.Contains(got, "Scan timeout") {
 		t.Fatalf("expected only changed settings, got %q", got)
 	}
-	if got := run("show"); strings.Contains(got, "showing defaults") || !strings.Contains(got, "F8") || !strings.Contains(got, "Keep existing theme") {
+	if got := run("show"); strings.Contains(got, "showing defaults") || !strings.Contains(got, "F8 (default: F4)") || strings.Contains(got, "30 s (default") || !strings.Contains(got, "Keep existing theme") {
 		t.Fatalf("saved settings output: %q", got)
 	}
 	if got := run("set", flags...); !strings.Contains(got, "No settings changed.") || strings.Contains(got, "Status overlay") {

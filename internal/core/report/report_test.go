@@ -7,6 +7,7 @@ import (
 
 	"fplogin/internal/protocol"
 	analyzerv1 "fplogin/internal/protocol/analyzer/v1"
+	"fplogin/internal/termui"
 )
 
 func sampleReport() analyzerv1.Report {
@@ -89,7 +90,7 @@ func TestFormatJSON(t *testing.T) {
 
 func TestFormatTerminal(t *testing.T) {
 	r := sampleReport()
-	out := FormatTerminal(r)
+	out := FormatTerminal(r, termui.Style{})
 
 	if !strings.Contains(out, "[DEGRADED / confirmed] KWallet Secret Storage") {
 		t.Errorf("expected header with DEGRADED / confirmed, got:\n%s", out)
@@ -113,7 +114,7 @@ func TestFormatTerminal_DeduplicatesDisplayOnly(t *testing.T) {
 	failed.Error = "permission denied"
 	r.Findings[0].Evidence = append(r.Findings[0].Evidence, repeated, failed)
 
-	out := FormatTerminal(r)
+	out := FormatTerminal(r, termui.Style{})
 	if strings.Count(out, "session optional pam_kwallet5.so\n") != 1 || !strings.Contains(out, "(error: permission denied)") {
 		t.Fatalf("expected one identical visible line and separate error: %q", out)
 	}
@@ -133,6 +134,7 @@ func TestFormatSummary(t *testing.T) {
 		FingerprintLoginImpact: "Could not confirm the login-time unlock method",
 	}
 	ready := analyzerv1.Finding{
+		FindingID:              "fprintd_ready",
 		Component:              analyzerv1.Component{Label: "Fingerprint reader"},
 		Impact:                 analyzerv1.Impact{Severity: "none"},
 		Confidence:             "confirmed",
@@ -144,25 +146,61 @@ func TestFormatSummary(t *testing.T) {
 		Confidence:             "likely",
 		FingerprintLoginImpact: "Requires login password",
 	}
-	r.Findings = []analyzerv1.Finding{ready, impact, info, blocked}
+	unaffected := func(label, confidence string) analyzerv1.Finding {
+		return analyzerv1.Finding{
+			Component:              analyzerv1.Component{Label: label},
+			Impact:                 analyzerv1.Impact{Severity: "none"},
+			Confidence:             confidence,
+			FingerprintLoginImpact: "No change",
+			SuggestedAction:        &analyzerv1.SuggestedAction{Description: "No action needed"},
+		}
+	}
+	r.Findings = []analyzerv1.Finding{unaffected("GNOME Keyring", "confirmed"), impact, info, unaffected("Encrypted home", "likely"), ready, blocked}
 	r.Limitations = append(r.Limitations, analyzerv1.Limitation{Code: "storage_read_error", Message: "Permission denied reading /etc/crypttab"})
 
-	out := FormatSummary(r)
+	out := FormatSummary(r, termui.Style{})
 	previous := -1
-	for _, want := range []string{"display-manager session only", "[BLOCKED / likely]", "[DEGRADED / confirmed]", "KWallet remains locked", "Unlock manually", "[INFORMATIONAL / unknown]", "[NO IMPACT / confirmed] Fingerprint reader:", "Reader and enrolled prints detected", "Permission denied reading /etc/crypttab", "Run without --summary"} {
+	for _, want := range []string{
+		"Fingerprint login: 1 problem, 1 difference, 1 to check, 3 with no impact",
+		"[ok]      Fingerprint reader", "Reader and enrolled prints detected",
+		"[problem] Required volume", "Requires login password (likely)",
+		"[differs] KWallet", "KWallet remains locked", "→ Unlock manually",
+		"[check]   Encrypted home", "(unknown)",
+		"[ok]      No impact", "GNOME Keyring, Encrypted home (likely)",
+		"User home not scanned", "Permission denied reading /etc/crypttab",
+		"display-manager login only", "does not guarantee identical behavior", "fplogin analyze --verbose",
+	} {
 		at := strings.Index(out, want)
 		if at <= previous {
 			t.Fatalf("missing or out-of-order %q in summary:\n%s", want, out)
 		}
 		previous = at
 	}
-	if strings.Contains(out, "pam_kwallet5.so") || !strings.Contains(out, "Does not inspect wallet contents") {
-		t.Fatalf("summary should hide evidence but keep limitations: %q", out)
+	for _, hidden := range []string{"pam_kwallet5.so", "No action needed", "\x1b"} {
+		if strings.Contains(out, hidden) {
+			t.Fatalf("summary should not contain %q:\n%s", hidden, out)
+		}
 	}
 
 	r.Findings = nil
-	if out := FormatSummary(r); !strings.Contains(out, "does not guarantee identical behavior") || !strings.Contains(out, "storage_read_error") {
+	if out := FormatSummary(r, termui.Style{}); !strings.Contains(out, "does not guarantee identical behavior") || !strings.Contains(out, "Permission denied reading /etc/crypttab") {
 		t.Fatalf("empty summary must still disclose uncertainty and limitations: %q", out)
+	}
+}
+
+// The summary may state the two fixed limitations in its own words, but any
+// limitation specific to a run must reach the user.
+func TestFormatSummary_ListsEveryRunSpecificLimitation(t *testing.T) {
+	r := sampleReport()
+	r.Limitations = nil
+	for _, code := range []string{"known_blind_spots", "login_scope_only", "pam_read_error", "platform_provider_unavailable", "a_future_code"} {
+		r.Limitations = append(r.Limitations, analyzerv1.Limitation{Code: code, Message: "message for " + code})
+	}
+	out := FormatSummary(r, termui.Style{})
+	for _, lim := range r.Limitations {
+		if shown := strings.Contains(out, lim.Message); shown == fixedLimitations[lim.Code] {
+			t.Errorf("limitation %q shown=%t:\n%s", lim.Code, shown, out)
+		}
 	}
 }
 
@@ -170,8 +208,8 @@ func TestFormatTerminal_CleanSystemNoFalseSafetyOverclaim(t *testing.T) {
 	r := sampleReport()
 	r.Findings = []analyzerv1.Finding{}
 
-	out := FormatTerminal(r)
-	lower := strings.ToLower(out)
+	out := FormatTerminal(r, termui.Style{})
+	lower := strings.ToLower(out + FormatSummary(r, termui.Style{}))
 
 	banned := []string{
 		"fingerprint login is safe",

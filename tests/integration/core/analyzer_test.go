@@ -14,6 +14,7 @@ import (
 	"fplogin/internal/protocol"
 	analyzerv1 "fplogin/internal/protocol/analyzer/v1"
 	platformv1 "fplogin/internal/protocol/platform/v1"
+	"fplogin/internal/termui"
 )
 
 func validateReportAndFormat(t *testing.T, rep analyzerv1.Report) (string, string) {
@@ -50,7 +51,7 @@ func validateReportAndFormat(t *testing.T, rep analyzerv1.Report) (string, strin
 		t.Errorf("missing mandatory baseline limitations in %+v", rep.Limitations)
 	}
 
-	term := report.FormatTerminal(rep)
+	term := report.FormatTerminal(rep, termui.Style{})
 	if strings.Contains(strings.ToLower(term), "fingerprint login is safe") {
 		t.Errorf("banned overclaim phrase found in terminal output:\n%s", term)
 	}

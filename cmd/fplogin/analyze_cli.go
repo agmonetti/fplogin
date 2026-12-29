@@ -20,23 +20,26 @@ import (
 	"fplogin/internal/protocol"
 	analyzerv1 "fplogin/internal/protocol/analyzer/v1"
 	platformv1 "fplogin/internal/protocol/platform/v1"
+	"fplogin/internal/termui"
 )
 
 func runAnalyze(args []string) {
 	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
 	outputJSON := fs.Bool("json", false, "Output report as JSON")
-	summary := fs.Bool("summary", false, "Show impacts, actions, and limitations without evidence details")
+	verbose := fs.Bool("verbose", false, "Show every finding with its evidence")
+	summary := fs.Bool("summary", false, "Show the short summary (the default)")
 	root := fs.String("root", "/", "Root filesystem directory (non-'/' runs in offline fixture mode)")
 	service := fs.String("service", "", "Display manager PAM service name to inspect (auto-detected if omitted)")
 	user := fs.String("user", "", "Target user to inspect for wallets and encrypted storage")
 	manifestPath := fs.String("manifest", filepath.Join(systemStateRoot, "manifest.json"), "Path to installed fplogin manifest")
-	setFlagUsage(fs, `Usage: fplogin analyze [--summary | --json] [flags]
+	setFlagUsage(fs, `Usage: fplogin analyze [--verbose | --json] [flags]
 
 Read-only analysis of fingerprint vs. password login. No sudo required;
-check the report's limitations for gaps in what was inspected.
+check the report's limits for gaps in what was inspected.
 
 Examples:
-  fplogin analyze --summary
+  fplogin analyze
+  fplogin analyze --verbose
   fplogin analyze --json
 `)
 	_ = fs.Parse(args)
@@ -44,9 +47,14 @@ Examples:
 		fs.Usage()
 		os.Exit(2)
 	}
-	if *summary && *outputJSON {
-		fmt.Fprintln(os.Stderr, "Error: choose either --summary or --json")
-		os.Exit(2)
+	chosen := 0
+	for _, set := range []bool{*summary, *verbose, *outputJSON} {
+		if set {
+			chosen++
+		}
+	}
+	if chosen > 1 {
+		fail(2, "choose only one of --summary, --verbose or --json")
 	}
 
 	userExplicit := false
@@ -64,25 +72,23 @@ Examples:
 		ManifestPath: *manifestPath,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Analysis failed: %v\n", err)
-		os.Exit(1)
+		fail(1, fmt.Sprintf("analysis failed: %v", err))
 	}
 
 	if *outputJSON {
 		data, err := report.FormatJSON(rep)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Format JSON failed: %v\n", err)
-			os.Exit(1)
+			fail(1, fmt.Sprintf("format JSON: %v", err))
 		}
 		fmt.Println(string(data))
 		return
 	}
 
-	if *summary {
-		fmt.Print(report.FormatSummary(rep))
+	if *verbose {
+		fmt.Print(report.FormatTerminal(rep, outStyle))
 		return
 	}
-	fmt.Print(report.FormatTerminal(rep))
+	fmt.Print(report.FormatSummary(rep, outStyle))
 }
 
 type analyzeCLIOptions struct {
@@ -410,9 +416,9 @@ func runInstallPostflight(ctx context.Context, bridge *cliLiveBridge, _ *install
 
 	rep, err := analyze.NewEngine().Analyze(ctx, cfg)
 	if err != nil {
-		fmt.Fprintf(stderr, "Warning: postflight system analysis did not complete (installation remains committed): %v\n", err)
+		fmt.Fprintf(stderr, "%s postflight system analysis did not complete (installation remains committed): %v\n", errStyle.Highlight(termui.Check, "Warning:"), err)
 		return
 	}
 	fmt.Fprintln(stdout)
-	fmt.Fprint(stdout, report.FormatTerminal(rep))
+	fmt.Fprint(stdout, report.FormatSummary(rep, outStyle))
 }
