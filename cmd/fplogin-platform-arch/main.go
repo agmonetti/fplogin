@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"fplogin/internal/protocol"
@@ -150,10 +151,19 @@ func osReleaseID(paths ...string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		id := ""
 		for _, line := range strings.Split(string(data), "\n") {
-			if value, ok := strings.CutPrefix(strings.TrimSpace(line), "ID="); ok {
-				return strings.Trim(value, `"'`), nil
+			line = strings.TrimSpace(line)
+			// Arch derivatives such as CachyOS use the same pacman and systemd layout.
+			if value, ok := strings.CutPrefix(line, "ID_LIKE="); ok && slices.Contains(strings.Fields(strings.Trim(value, `"'`)), "arch") {
+				return "arch", nil
 			}
+			if value, ok := strings.CutPrefix(line, "ID="); ok {
+				id = strings.Trim(value, `"'`)
+			}
+		}
+		if id != "" {
+			return id, nil
 		}
 		return "", fmt.Errorf("%s has no ID field", path)
 	}
