@@ -16,16 +16,22 @@ import (
 )
 
 func applyLab(req v1.Request) (json.RawMessage, error) {
-	trust, err := resolveTrust(req.Operation)
-	if err != nil {
-		return nil, err
-	}
-	if req.Context.Root != "/" || os.Geteuid() != 0 {
-		return nil, &opError{code: "mutation_failed", message: "platform apply requires root on canonical root /"}
-	}
 	var p v1.ApplyOperationPayload
 	if err := json.Unmarshal(req.Payload, &p); err != nil {
 		return nil, &opError{code: "invalid_request", message: err.Error()}
+	}
+	// Service operations touch no archive, so config-only installs need no trust root.
+	var trust trustConfig
+	var err error
+	switch p.Operation.Kind {
+	case protocol.SetServiceEnabled, protocol.SetServiceActive, protocol.RestoreServiceState:
+	default:
+		if trust, err = resolveTrust(req.Operation); err != nil {
+			return nil, err
+		}
+	}
+	if req.Context.Root != "/" || os.Geteuid() != 0 {
+		return nil, &opError{code: "mutation_failed", message: "platform apply requires root on canonical root /"}
 	}
 	if err := p.Operation.Validate(); err != nil {
 		return nil, &opError{code: "invalid_request", message: err.Error()}
